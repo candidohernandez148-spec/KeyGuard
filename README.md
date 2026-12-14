@@ -1,1 +1,14 @@
 # KeyGuard
+
+Teclado experimental en Kotlin para Android 9 o posterior. Distribución QWERTY en español de México inspirada en el Galaxy A34 5G. Sin permiso de Internet ni historial de escritura.
+
+## Prueba en Android
+
+1. En Actions abre una ejecución correcta de Android y descarga KeyGuard-debug. Descomprime el ZIP e instala el APK de prueba.
+2. En Ajustes → Administración general → Lista de teclados y predeterminado, activa KeyGuard y selecciónalo. No hay icono de inicio.
+3. En una nota prueba «¡Qué año!» y el borrado. Mantén pulsada una vocal para acentuarla. Usa !#1 para otros signos y ü.
+4. Vuelve al teclado anterior desde el globo. Evita escribir información sensible durante las pruebas.
+
+El portapapeles pega texto solo al pulsarlo. El micrófono abre el selector para elegir un método de voz instalado. El engrane abre ajustes del sistema. Los iconos son provisionales. No incluye dictado propio, predicción, autocorrección ni motor Rust.
+
+Para compilar usa JDK 17, SDK Android 35 y Gradle 8.9 con `gradle :app:assembleDebug`.
