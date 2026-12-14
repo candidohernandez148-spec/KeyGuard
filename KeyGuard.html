@@ -633,14 +633,22 @@ function move(dir){
  correction=null
 }
 let settingsPage=0,correction=null,extras=document.querySelector('aside'),category=1
+let spaceAnchor=null
+function snapshot(){
+ const at=box.selectionStart
+ return JSON.stringify([at,box.selectionEnd,box.value.slice(Math.max(0,at-80),at+4)])
+}
+function markSpace(now){lastSpace=now;spaceAnchor=snapshot()}
 function wordsAtCursor(){
  if(box.selectionStart!==box.selectionEnd)return null
- const left=box.value.slice(0,box.selectionStart)
+ const right=box.value.slice(box.selectionStart,box.selectionStart+4)
+ if(right&&!/[\s.,;:!?)\]}»”]/u.test(right[0]))return null
+ const left=box.value.slice(Math.max(0,box.selectionStart-80),box.selectionStart)
  const m=left.match(/(?:^|[\s¡¿(])([\p{L}]{0,30})$/u)
  if(!m)return null
  const raw=m[1],prefix=raw.toLowerCase(),prev=left.slice(0,left.length-raw.length).trim().split(/\s/).pop().toLowerCase()
  const choices=prefix?[layout.phrases[prefix],layout.fix[prefix],...layout.words.filter(x=>x.toLowerCase().startsWith(prefix)&&x!==raw)]:layout.next[prev]||[]
- return {raw,prefix,choices:[...new Set(choices.filter(x=>typeof x==='string'))].slice(0,3)}
+ return {raw,prefix,at:snapshot(),right,choices:[...new Set(choices.filter(x=>typeof x==='string'))].slice(0,3)}
 }
 function controls(labels,action){
  for(const label of labels){
@@ -673,19 +681,21 @@ function showExtras(){
    extras.append(expand)
   }
   if(ctx)controls(ctx.choices,k=>{
-   if(wordsAtCursor()?.raw!==ctx.raw)return
-   if(upper||/^\p{Lu}/u.test(ctx.raw))k=k[0].toUpperCase()+k.slice(1)
-   box.setRangeText(k+' ',box.selectionStart-ctx.raw.length,box.selectionEnd,'end')
+   if(wordsAtCursor()?.at!==ctx.at)return
+   if(locked||/^\p{Lu}{2,}$/u.test(ctx.raw))k=k.toUpperCase()
+   else if(upper||/^\p{Lu}/u.test(ctx.raw))k=k[0].toUpperCase()+k.slice(1)
+   box.setRangeText(k+(ctx.right?'':' '),box.selectionStart-ctx.raw.length,box.selectionEnd,'end')
    upper=locked;correction=null;lastSpace=-1000
   })
  }
 }
+let cancelHold=()=>{}
 function wireGestures(b,k){
  if(!['⌫',layout.bottom[3]].includes(k))return
  let timer,interval,x,held=false
  function stop(){clearTimeout(timer);clearInterval(interval)}
  b.onpointerdown=e=>{
-  stop();held=false;x=e.clientX;b.setPointerCapture(e.pointerId)
+  cancelHold();cancelHold=stop;held=false;x=e.clientX;b.setPointerCapture(e.pointerId)
   timer=setTimeout(()=>{
    held=true
    if(k==='⌫'){
@@ -809,6 +819,7 @@ function clipView(){
 }
 
 function draw(){
+cancelHold()
 showExtras()
 board.replaceChildren()
 board.className=[['','light','contrast'][prefs.theme],['','left','right'][prefs.hand],['','baja','alta'][prefs.height],['','estrecha','amplia'][prefs.gap],['','rectas','redondas'][prefs.shape]].join(' ')
@@ -854,10 +865,10 @@ if(!['☺','▤','⚙','•••','←'].includes(k))showTools=false
 let a=box.selectionStart,z=box.selectionEnd
 const undo=correction
 correction=null
-if(k==='⌫'&&undo&&a===z&&a===undo.end&&box.value.slice(0,a).endsWith(undo.result)){
+if(k==='⌫'&&undo&&a===z&&snapshot()===undo.at){
  box.setRangeText(undo.raw,a-undo.result.length,a,'end');lastSpace=-1000;draw();return
 }
-const now=Date.now(),doubleSpace=k===layout.bottom[3]&&now-lastSpace<=400
+const now=Date.now(),doubleSpace=k===layout.bottom[3]&&now>=lastSpace&&now-lastSpace<=400&&snapshot()===spaceAnchor
 lastSpace=-1000
 if(k!=='⇧')lastShift=-1000
 if(k==='⚙'){mode=3;draw();return}
@@ -881,17 +892,27 @@ if(k===layout.bottom[3]){
  if(prefs.correct&&ctx&&ctx.raw===ctx.prefix&&Object.hasOwn(layout.fix,ctx.raw)){
   const result=layout.fix[ctx.raw]+' '
   box.setRangeText(result,a-ctx.raw.length,a,'end')
-  correction={raw:ctx.raw,result,end:box.selectionEnd}
-  lastSpace=now;draw();return
+  correction={raw:ctx.raw,result,at:snapshot()}
+  markSpace(now);draw();return
  }
- if(doubleSpace&&!prefs.period&&a===z&&/[\p{L}\p{N}] $/u.test(box.value.slice(0,a))){a--;k='. '}
- else{k=' ';lastSpace=now}
+ if(doubleSpace&&!prefs.period&&a===z&&(!box.value[a]||/\s/.test(box.value[a]))&&/[\p{L}\p{N}] $/u.test(box.value.slice(0,a))){a--;k='. '}
+ else k=' '
 }
 if(k==='↵')k='\n'
-box.setRangeText(k,a,z,'end');if(/[a-zñáéíóúü]/i.test(k))upper=locked
+box.setRangeText(k,a,z,'end');if(k===' ')markSpace(now)
+if(/[a-zñáéíóúü]/i.test(k))upper=locked
 if(k.endsWith(' ')||k==='\n')upper=locked||sentence()
 box.focus();box.scrollTop=box.scrollHeight
 }
 draw()}
+function refreshSelection(){
+ if(snapshot()!==spaceAnchor){lastSpace=-1000;spaceAnchor=null}
+ if(correction&&snapshot()!==correction.at)correction=null
+ if(mode===0)showExtras()
+}
+box.addEventListener?.('selectionchange',refreshSelection)
+box.addEventListener?.('input',refreshSelection)
+document.addEventListener?.('visibilitychange',()=>{if(document.hidden)cancelHold()})
+globalThis.addEventListener?.('blur',()=>cancelHold())
 draw()
 </script></html>

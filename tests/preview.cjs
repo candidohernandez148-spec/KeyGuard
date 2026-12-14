@@ -142,3 +142,27 @@ tap('⚙');tap('Escritura');tap('Fila de números');tap('←')
 assert.equal(elements.section.children.at(-2).className,'shift')
 assert.equal(elements.section.children.at(-1).className,'bottom')
 console.log('Iconos, grupos de ajustes, barra contextual y filas estables correctos')
+
+// The correction toggle was enabled above. Editing an existing paragraph must
+// not reinterpret the prefix of a longer word.
+enter('grasiasXYZ');box.selectionStart=box.selectionEnd=7
+tap(space);assert.equal(box.value,'grasias XYZ')
+enter('uno dos');tap(space)
+box.selectionStart=box.selectionEnd=4;tap(space)
+assert.equal(box.value,'uno  dos ')
+enter('');tap('h');tap('o')
+const oldChoice=elements.aside.children.find(b=>b.textContent==='hola')
+assert.ok(oldChoice)
+enter('ho ho');oldChoice.onclick()
+assert.equal(box.value,'ho ho')
+for(const suffix of [' mundo',', mundo','!','\n']){
+ enter(suffix);box.selectionStart=box.selectionEnd=0
+ tap('h');tap('o');extra('hola')
+ assert.equal(box.value,'hola'+suffix)
+}
+enter('grasias');tap(space);assert.equal(box.value,'gracias ')
+enter('gracias otra');box.selectionStart=box.selectionEnd=8
+tap('⌫');assert.equal(box.value,'graciasotra')
+enter('');tap('⇧');tap('⇧');tap('H');tap('O');extra('hola')
+assert.equal(box.value,'HOLA ')
+console.log('Cursor, sugerencias caducadas, puntuación y mayúsculas sostenidas correctos')

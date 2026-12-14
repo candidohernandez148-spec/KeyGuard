@@ -12,7 +12,21 @@ class Pad(context: Context) : LinearLayout(context) {
     var onHistory: ((Boolean) -> Unit)? = null
     private var starts: Pair<Float,Float>? = null
     private var consumed = false
+    var touching = false
+        private set
+    var onRelease: (() -> Unit)? = null
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != View.VISIBLE) {
+            touching = false
+            starts = null
+            consumed = false
+            cancelPendingInputEvents()
+        }
+    }
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        touching = e.actionMasked != MotionEvent.ACTION_UP && e.actionMasked != MotionEvent.ACTION_CANCEL
+        if (!touching) onRelease?.invoke()
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             starts = null
             consumed = false
@@ -42,12 +56,19 @@ class Pad(context: Context) : LinearLayout(context) {
 fun View.holdToRepeat(erase: () -> Unit) {
     val repeat = object : Runnable {
         override fun run() {
-            if (isAttachedToWindow && isPressed) {
+            if (isAttachedToWindow && isShown && isPressed) {
                 erase()
                 postDelayed(this, 80)
             }
         }
     }
+    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewDetachedFromWindow(v: View) {
+            v.removeCallbacks(repeat)
+            v.cancelLongPress()
+        }
+    })
     setOnLongClickListener { erase(); postDelayed(repeat,100); true }
     setOnTouchListener { _, e ->
         if (e.actionMasked != MotionEvent.ACTION_MOVE) removeCallbacks(repeat)

@@ -1,4 +1,4 @@
-# KeyGuard 0.3 · Experimental
+# KeyGuard 0.3.1 · Experimental
 
 Teclado Android en español de México para probar en Galaxy A34 5G. Kotlin controla la escritura y las sugerencias. Rust busca sugerencias para errores en teclas vecinas y reconoce trazos con un vocabulario reducido en ARM64. Sin permiso de Internet en el manifiesto.
 
@@ -47,3 +47,5 @@ Antes de distribuir, comprobar los gestos y las selecciones en notas, chat, nave
 - [Gboard y las sugerencias sobre las teclas](https://support.google.com/gboard/answer/7068415)
 - [Microsoft SwiftKey y la selección entre tres palabras](https://support.microsoft.com/en-us/swiftkey-keyboard/how-does-the-microsoft-swiftkey-prediction-bar-work)
 - [HeliBoard y la visibilidad de la barra de herramientas](https://github.com/HeliBorg/HeliBoard/wiki/5.-Toolbar)
+
+[Revisión de teclados abiertos y pruebas de edición](docs/edicion.md)

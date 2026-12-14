@@ -96,6 +96,47 @@ class Keyboard : InputMethodService() {
     private var locked = false
     private var shiftAt = -1000L
     private var spaceAt = -1000L
+    private var cursor = -1
+    private var pendingSpaceEnd = -1
+    private var spaceLeft: String? = null
+    private var selectionVersion = 0L
+
+    private fun clearBoundary() {
+        spaceAt = -1000L
+        pendingSpaceEnd = -1
+        spaceLeft = null
+        correction = null
+    }
+
+    private fun markSpace(now: Long, expectedEnd: Int) {
+        if (!prose || expectedEnd < 0) return
+        val before = currentInputConnection?.getTextBeforeCursor(32,0)?.toString() ?: return
+        if (!before.endsWith(" ")) return
+        pendingSpaceEnd = expectedEnd
+        spaceLeft = before
+        spaceAt = now
+    }
+
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int,
+        newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        super.onUpdateSelection(oldSelStart,oldSelEnd,newSelStart,newSelEnd,candidatesStart,candidatesEnd)
+        if (oldSelStart == newSelStart && oldSelEnd == newSelEnd) return
+        cursor = if (newSelStart == newSelEnd) newSelStart else -1
+        if (pendingSpaceEnd != cursor || cursor < 0) clearBoundary()
+        requestStripUpdate()
+    }
+
+    private fun requestStripUpdate() {
+        val version = ++selectionVersion
+        val pad = board ?: return
+        if (!prose || tools != 0 || !isInputViewShown) return
+        pad.postDelayed({
+            if (selectionVersion == version && board === pad && prose && tools == 0 &&
+                !symbols && !showTools && option("suggest")==0 &&
+                !pad.touching && isInputViewShown && displayedWindow != contextWords()) render()
+        }, 75L)
+    }
+
     private var page = 0
     private val symbols get() = page != 0
     private var tools = 0
@@ -122,7 +163,10 @@ class Keyboard : InputMethodService() {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun onFinishInput() {
-        correction = null
+        clearBoundary()
+        displayedWindow = null
+        cursor = -1
+        selectionVersion++
         calculator = Calculator()
         prose=false
         tools=0
@@ -137,15 +181,17 @@ class Keyboard : InputMethodService() {
         super.onDestroy()
     }
 
-    private fun contextWords(): Pair<String,String> {
-        val editor = currentInputConnection ?: return "" to ""
-        if (!prose || !editor.getSelectedText(0).isNullOrEmpty()) return "" to ""
-        val text = editor.getTextBeforeCursor(80,0)?.toString().orEmpty()
-        val word = text.takeLastWhile { it.isLetter() }
-        val before = text.dropLast(word.length)
-        if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "¡¿(") return "" to ""
-        if (word.length > 30) return "" to ""
-        return word to before.trimEnd().takeLastWhile { it.isLetter() }
+    private var displayedWindow: WordWindow? = null
+    private fun contextWords(): WordWindow? {
+        if (!prose) return null
+        val editor = currentInputConnection ?: return null
+        if (!editor.getSelectedText(0).isNullOrEmpty()) return null
+        val left = editor.getTextBeforeCursor(80,0)?.toString() ?: return null
+        val right = editor.getTextAfterCursor(4,0)?.toString() ?: return null
+        // Short fields expose the complete prefix in most editors. The callback
+        // can arrive after the edit, so avoid redrawing for its offset alone.
+        val window = WordWindow(if (left.length<80) left.length else cursor,left,right)
+        return window.takeIf { it.valid }
     }
 
     private fun replaceTail(old: String, value: String): Boolean {
@@ -162,10 +208,12 @@ class Keyboard : InputMethodService() {
     }
 
     private fun erase() {
+        if (!isInputViewShown) return
         val editor = currentInputConnection ?: return
-        val undo = correction
-        correction = null
-        spaceAt = -1000L
+        val undo = correction?.takeIf {
+            pendingSpaceEnd >= 0 && editor.getTextBeforeCursor(32,0)?.toString() == spaceLeft
+        }
+        clearBoundary()
         if (undo != null && replaceTail(undo.second,undo.first)) return
         if (!editor.getSelectedText(0).isNullOrEmpty()) {
             editor.commitText("",1)
@@ -189,8 +237,7 @@ class Keyboard : InputMethodService() {
 
     private fun command(action: Int) {
         currentInputConnection?.performContextMenuAction(action)
-        correction = null
-        spaceAt = -1000L
+        clearBoundary()
     }
 
     private fun saveClipboard(): Boolean {
@@ -212,6 +259,7 @@ class Keyboard : InputMethodService() {
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(Color.rgb(11,11,11))
         board = root
+        root.onRelease = { if (board === root) requestStripUpdate() }
         root.addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
             if (board===root) positionPad()
             if (r-l > 0 && r-l != oldR-oldL) root.post { if (board === root) render() }
@@ -222,7 +270,10 @@ class Keyboard : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        correction=null
+        clearBoundary()
+        displayedWindow = null
+        selectionVersion++
+        cursor = if (info.initialSelStart == info.initialSelEnd) info.initialSelStart else -1
         panels.reset()
         showTools=false
         settingsPage=0
@@ -232,13 +283,8 @@ class Keyboard : InputMethodService() {
         shiftAt = -1000L
         spaceAt = -1000L
         val kind = info.inputType and InputType.TYPE_MASK_CLASS
-        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
         numeric = kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE
-        prose = kind == InputType.TYPE_CLASS_TEXT && variation in setOf(
-            InputType.TYPE_TEXT_VARIATION_NORMAL, InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE,
-            InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE, InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT,
-            InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT, InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS
-        ) && (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+        prose = Editing.allowWords(info.inputType,info.imeOptions)
         if (!prose) floating=false
         calculator = Calculator()
         words.loadPersonal(prose && option("learn")==1)
@@ -506,8 +552,7 @@ class Keyboard : InputMethodService() {
                 }
                 if (key=="⌫") cap.holdToRepeat { erase() }
                 if (key.startsWith("Español")) cap.spaceDrag {
-                    spaceAt = -1000L
-                    correction = null
+                    clearBoundary()
                     sendDownUpKeyEvents(it)
                 }
                 if (key.length==1 && key[0].isLetter() && prose && !symbols && option("swipe")==1 && Trace.loaded) {
@@ -527,10 +572,11 @@ class Keyboard : InputMethodService() {
             }
         }
         val toolbar = layout.getJSONArray("toolbar")
-        val (raw,previous) = if (prose && !symbols && option("suggest")==0 && !showTools)
-            contextWords() else "" to ""
-        val choices = if(raw.isNotEmpty() || previous.isNotEmpty()) words.choices(raw,previous) else emptyList()
-        if (choices.isEmpty()) row(List(toolbar.length()) { toolbar.getString(it) }, -1)
+        val snapshot = if (prose && !symbols && option("suggest")==0 && !showTools)
+            contextWords() else null
+        displayedWindow = snapshot
+        val choices = if (snapshot == null) emptyList() else words.choices(snapshot.raw,snapshot.previous)
+        if (choices.isEmpty() || snapshot == null) row(List(toolbar.length()) { toolbar.getString(it) }, -1)
         else {
             val strip=LinearLayout(this)
             root.addView(strip,LinearLayout.LayoutParams(-1,px(116)))
@@ -550,10 +596,9 @@ class Keyboard : InputMethodService() {
                 item.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(35).toFloat())
                 item.setTextColor(if(contrast) Color.YELLOW else if(index==0) accentColor else ink)
                 item.setOnClickListener {
-                    val word = if (raw.firstOrNull()?.isUpperCase()==true || upper)
-                        candidate.replaceFirstChar { it.uppercase() } else candidate
-                    if (contextWords()==(raw to previous) && replaceTail(raw,word+" ")) {
-                        upper=locked; correction=null; spaceAt=-1000L
+                    if (contextWords()==snapshot && replaceTail(snapshot.raw,snapshot.completion(candidate,locked,upper))) {
+                        upper=locked
+                        clearBoundary()
                     }
                     render()
                 }
@@ -595,11 +640,12 @@ class Keyboard : InputMethodService() {
     private fun press(key: String) {
         val editor = currentInputConnection ?: return
         if (key !in listOf("☺","▤","⚙","•••","←")) showTools=false
-        if (key != "⌫") correction = null
+        val spaceStart = cursor
         val now = SystemClock.uptimeMillis()
         val isSpace = key.startsWith("Español")
-        val doubleSpace = isSpace && now - spaceAt <= 400
-        spaceAt = -1000L
+        val doubleSpace = isSpace && prose && now-spaceAt in 0L..400L &&
+            pendingSpaceEnd >= 0 && spaceLeft != null && editor.getTextBeforeCursor(32,0)?.toString()==spaceLeft
+        if (key != "⌫") clearBoundary()
         if (key != "⇧") shiftAt = -1000L
         when (key) {
             "☺" -> tools = 1
@@ -619,33 +665,36 @@ class Keyboard : InputMethodService() {
             "1/2" -> page = 2
             "ABC" -> page = 0
             "⌫" -> erase()
-            "↵" -> if (!sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+            "↵" -> if (!sendDefaultEditorAction(true)) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+                upper = locked || (prose && option("capital")==0)
+            }
             else -> {
                 if (isSpace) {
+                    var learnWord = ""
                     if (prose && !doubleSpace && (option("learn")==1 || option("correct")==1)) {
-                        val raw = contextWords().first
+                        val raw = contextWords()?.raw.orEmpty()
                         val fix = if (option("correct")==1) words.fix(raw) else null
                         if (fix!=null && replaceTail(raw,fix+" ")) {
+                            markSpace(now, if(spaceStart<0) -1 else spaceStart-raw.length+fix.length+1)
                             correction = raw to (fix+" ")
                             upper=locked
-                            spaceAt=now
                             render()
                             return
                         }
-                        if (option("learn")==1) words.learn(raw)
+                        if (option("learn")==1) learnWord=raw
                     }
                     val replace = doubleSpace && prose && option("period") == 0 &&
                         editor.getSelectedText(0).isNullOrEmpty() &&
-                        editor.getTextBeforeCursor(2, 0)?.let {
-                            it.length == 2 && it[0].isLetterOrDigit() && it[1] == ' '
+                        editor.getTextAfterCursor(1,0)?.let { right ->
+                            Editing.canAddPeriod(editor.getTextBeforeCursor(2,0)?.toString().orEmpty(),right.toString())
                         } == true
                     if (replace) {
-                        editor.beginBatchEdit()
-                        try {
-                            if (editor.deleteSurroundingText(1, 0)) editor.commitText(". ", 1)
-                            else editor.commitText(" ", 1)
-                        } finally { editor.endBatchEdit() }
-                    } else if (editor.commitText(" ", 1)) spaceAt = now
+                        if (!replaceTail(" ", ". ")) editor.commitText(" ",1)
+                    } else if (editor.commitText(" ", 1)) {
+                        if (learnWord.isNotEmpty()) words.learn(learnWord)
+                        markSpace(now, if(spaceStart<0) -1 else spaceStart+1)
+                    }
                     upper = locked || shouldCapitalize()
                 } else {
                     editor.commitText(key, 1)
