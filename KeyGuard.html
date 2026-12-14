@@ -1,6 +1,16 @@
 <!doctype html><html lang="es-MX"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>KeyGuard · Prueba</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#090909;color:white;font:16px system-ui}main{margin:auto;max-width:520px;display:flex;flex-direction:column;height:100dvh;container-type:inline-size}header{padding:6cqw 5cqw 3cqw;font-size:6cqw;font-weight:600}small{color:#93bfff;float:right;font:3.5cqw system-ui;margin-top:2cqw}textarea{resize:none;background:#191919;color:white;caret-color:#639fff;border:0;outline:none;flex:1;min-height:80px;margin:3cqw 4cqw;padding:5cqw;border-radius:5cqw;font:5cqw/1.5 system-ui}p{color:#aaa;text-align:center;font-size:3.5cqw}section{background:#0b0b0b;padding-bottom:3cqw}div{display:flex;gap:1.48cqw;padding:0 2.12cqw;margin-top:3.07cqw;height:10.8cqw}button{flex:1;min-width:0;background:#2d2d2d;color:white;border:0;border-radius:1.37cqw;font:5.36cqw Arial;padding:0;touch-action:manipulation;user-select:none}button:active{background:#595959}div:first-child{margin:0;background:#262626;height:11.43cqw;justify-content:space-between;padding:1.5cqw 4.6cqw}div:first-child button{border-radius:50%;flex:0 0 8.43cqw;background:#404040;font-size:4.8cqw}div:first-child button[aria-label="Más opciones"]{background:none;font-size:3cqw}div:nth-child(2){margin-top:2.12cqw;height:8.9cqw}.dark{background:#181818}div:nth-child(5) .dark{flex:1.42;margin-right:1.45cqw}div:nth-child(5) button:last-child{margin:0 0 0 1.45cqw}div:last-child button:first-child{flex:1.44;font-size:4.55cqw}div:last-child button:last-child{flex:1.59}div:last-child button:nth-child(4){flex:4.7;font-size:3.2cqw}svg{width:5.1cqw;height:5.1cqw;vertical-align:middle}button:disabled{opacity:.8}
+*{box-sizing:border-box}body{margin:0;background:#090909;color:white;font:16px system-ui}main{margin:auto;max-width:520px;display:flex;flex-direction:column;height:100dvh;container-type:inline-size}header{padding:6cqw 5cqw 3cqw;font-size:6cqw;font-weight:600}small{color:#93bfff;float:right;font:3.5cqw system-ui;margin-top:2cqw}textarea{resize:none;background:#191919;color:white;caret-color:#639fff;border:0;outline:none;flex:1;min-height:80px;margin:3cqw 4cqw;padding:5cqw;border-radius:5cqw;font:5cqw/1.5 system-ui}p{color:#aaa;text-align:center;font-size:3.5cqw}section{background:#0b0b0b;padding-bottom:3cqw}div{display:flex;gap:1.48cqw;padding:0 2.12cqw;margin-top:3.07cqw;height:10.8cqw}button{flex:1;min-width:0;background:#2d2d2d;color:white;border:0;border-radius:1.37cqw;font:5.36cqw Arial;padding:0;touch-action:manipulation;user-select:none}button:active{background:#595959}div:first-child{margin:0;background:#262626;height:11.43cqw;justify-content:space-between;padding:1.5cqw 4.6cqw}div:first-child button{border-radius:50%;flex:0 0 8.43cqw;background:#404040;font-size:4.8cqw}div:first-child button[aria-label="Más opciones"]{background:none;font-size:3cqw}div.digits{margin-top:2.12cqw;height:8.9cqw}.dark{background:#181818}div:nth-child(5) .dark{flex:1.42;margin-right:1.45cqw}div:nth-child(5) button:last-child{margin:0 0 0 1.45cqw}div:last-child button:first-child{flex:1.44;font-size:4.55cqw}div:last-child button:last-child{flex:1.59}div:last-child button:nth-child(4){flex:4.7;font-size:3.2cqw}svg{width:5.1cqw;height:5.1cqw;vertical-align:middle}button:disabled{opacity:.8}
+
+section{box-sizing:content-box}
+section.left{padding-right:18%;width:82%}
+section.right{padding-left:18%;width:82%}
+section.light{background:#e3e6eb}
+section.light button{background:#fff;color:#111}
+section.light div:first-child{background:#cfd5de}
+section.light button.dark,section.light div:first-child button{background:#bfc8d4}
+section>button{display:block;width:100%;margin:0 0 .4cqw;height:12.5cqw;font-size:4cqw;border-radius:1cqw}
+section.left div:first-child,section.right div:first-child{padding-inline:2cqw}
 </style>
 <main><header>KeyGuard <small>ES · México</small></header><textarea inputmode=none spellcheck=false aria-label="Prueba de escritura" placeholder="Escribe aquí…"></textarea><p>Mantén pulsada una vocal para acentuarla.</p><section></section></main>
 <script>
@@ -52,24 +62,75 @@ const layout={
     "ü",
     "@",
     "#"
+  ],
+  "options": [
+    [
+      "hand",
+      "Una mano",
+      "Completo",
+      "Izquierda",
+      "Derecha"
+    ],
+    [
+      "theme",
+      "Tema",
+      "Oscuro",
+      "Claro"
+    ],
+    [
+      "numbers",
+      "Fila de números",
+      "Sí",
+      "No"
+    ],
+    [
+      "capital",
+      "Mayúscula inicial",
+      "Sí",
+      "No"
+    ],
+    [
+      "period",
+      "Doble espacio para punto",
+      "Sí",
+      "No"
+    ]
   ]
 };
 const box=document.querySelector('textarea'),board=document.querySelector('section'),hint=document.querySelector('p')
-let upper=true,sym=0,mode=0;
+let upper=true,sym=0,mode=0,locked=false,lastShift=-1000,lastSpace=-1000
+const prefs=Object.fromEntries(layout.options.map(([id])=>[id,0]))
+function sentence(){
+ return !prefs.capital && /(^|[.!?] +|\n)$/.test(box.value.slice(0,box.selectionStart))
+}
 const icons={'⇧':'M12 2L2 13H8V22H16V13H22Z','⌫':'M2 12L8 4H20Q23 4 23 7V17Q23 20 20 20H8Z M12 9L18 15M18 9L12 15','↵':'M22 3V13Q22 18 17 18H2M7 13L2 18L7 23','◎':'M2 12A10 10 0 1 1 22 12A10 10 0 1 1 2 12M2 12H22M12 2C5 5 5 19 12 22C19 19 19 5 12 2','▤':'M8 3H6Q4 3 4 5V20Q4 22 6 22H18Q20 22 20 20V5Q20 3 18 3H16M8 2H16V6H8Z'}
 function draw(){
 board.replaceChildren()
+board.className=(prefs.theme?'light ':'')+['','left','right'][prefs.hand]
+if(mode===3){
+ const item=(label,action)=>{const b=document.createElement('button');b.textContent=label;b.onclick=()=>{action();draw()};board.append(b)}
+ item('←   KeyGuard',()=>{mode=0})
+ for(const [id,name,...values] of layout.options){
+  item(name+' · '+values[prefs[id]],()=>{
+   prefs[id]=(prefs[id]+1)%values.length
+   if(id==='capital'&&!locked)upper=sentence()
+  })
+ }
+ return
+}
 let rows=[layout[['toolbar','emoji','shortcuts'][mode]],...layout[['letters','symbols','symbols2'][sym]],layout.bottom.slice()]
 if(sym){rows[4]=[sym+'/2',...rows[4],'⌫'];rows[5][0]='ABC'}
 rows.forEach((row,i)=>{
-let d=document.createElement('div');board.append(d)
+if(i===1&&!sym&&prefs.numbers)return
+let d=document.createElement('div');if(i===1)d.className='digits';board.append(d)
 for(let k of row){
 if(i&&!upper&&!sym&&k.length===1)k=k.toLowerCase()
-let b=document.createElement('button');d.append(b);b.textContent=k;b.setAttribute('aria-label',({'☺':'Emojis','▤':'Pegar del portapapeles','⚙':'Configuración de teclados','•••':'Más opciones','←':'Volver'})[k]||k)
+let b=document.createElement('button');d.append(b);b.textContent=k;b.setAttribute('aria-label',({'☺':'Emojis','▤':'Pegar del portapapeles','⚙':'Configuración de KeyGuard','•••':'Más opciones','←':'Volver'})[k]||k)
 if(icons[k])b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>'
 if(['1/2','2/2'].includes(k)){b.style.fontSize='4.55cqw';b.setAttribute('title','Cambiar página de símbolos')}
 if(['1/2','2/2'].includes(k)||'⇧⌫◎↵'.includes(k)||k==='ABC'||k==='!#1')b.className='dark'
 if(k==='⇧'&&upper&&!sym)b.style.color='#5297f0'
+if(k==='⇧'&&locked)b.innerHTML='⇪'
 let start=0;b.onpointerdown=e=>{start=Date.now();e.preventDefault()}
 b.oncontextmenu=e=>e.preventDefault()
 b.onclick=()=>{let a='aeiou'.indexOf(k.toLowerCase());if(a>=0&&start&&Date.now()-start>400)k=(upper?'ÁÉÍÓÚ':'áéíóú')[a];press(k)}
@@ -77,17 +138,29 @@ b.onclick=()=>{let a='aeiou'.indexOf(k.toLowerCase());if(a>=0&&start&&Date.now()
 })}
 function press(k){
 let a=box.selectionStart,z=box.selectionEnd
-if(['▤','⚙','◎'].includes(k)){hint.textContent='Este acceso solo está disponible en Android.';return}
+const now=Date.now(),doubleSpace=k===layout.bottom[3]&&now-lastSpace<=400
+lastSpace=-1000
+if(k!=='⇧')lastShift=-1000
+if(k==='⚙'){mode=3;draw();return}
+if(['▤','◎'].includes(k)){hint.textContent='Este acceso solo está disponible en Android.';return}
 if(k==='☺'||k==='•••'||k==='←')mode=k==='☺'?1:k==='•••'?2:0
-else if(k==='⇧')upper=!upper
+else if(k==='⇧'){
+ locked=!locked&&now-lastShift<=400
+ upper=locked||!upper
+ lastShift=locked?-1000:now
+}
 else if(k==='ABC')sym=0
 else if(k==='!#1'||k==='2/2')sym=1
 else if(k==='1/2')sym=2
 else{
 if(k==='⌫'){if(a===z&&a>0)a-=Array.from(box.value.slice(0,a)).pop().length;k=''}
-if(k===layout.bottom[3])k=' '
+if(k===layout.bottom[3]){
+ if(doubleSpace&&!prefs.period&&a===z&&/[\p{L}\p{N}] $/u.test(box.value.slice(0,a))){a--;k='. '}
+ else{k=' ';lastSpace=now}
+}
 if(k==='↵')k='\n'
-box.setRangeText(k,a,z,'end');if(/[a-zñáéíóúü]/i.test(k))upper=false
+box.setRangeText(k,a,z,'end');if(/[a-zñáéíóúü]/i.test(k))upper=locked
+if(k.endsWith(' ')||k==='\n')upper=locked||sentence()
 box.focus();box.scrollTop=box.scrollHeight
 }
 draw()}

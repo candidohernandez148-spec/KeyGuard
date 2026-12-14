@@ -1,8 +1,8 @@
 package mx.keyguard
 
 import android.content.ClipboardManager
-import android.content.Intent
-import android.provider.Settings
+import android.os.SystemClock
+import android.text.TextUtils
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
@@ -24,6 +24,13 @@ class Keyboard : InputMethodService() {
     }
     private var board: LinearLayout? = null
     private var upper = true
+    private val prefs by lazy { getSharedPreferences("keyboard", MODE_PRIVATE) }
+    private fun option(key: String) = prefs.getInt(key, 0)
+    private var prose = false
+    private var numeric = false
+    private var locked = false
+    private var shiftAt = -1000L
+    private var spaceAt = -1000L
     private var page = 0
     private val symbols get() = page != 0
     private var tools = 0
@@ -46,47 +53,105 @@ class Keyboard : InputMethodService() {
         super.onStartInputView(info, restarting)
         page = 0
         tools = 0
-        upper = (info.inputType and InputType.TYPE_MASK_VARIATION) !in listOf(128,144,224,32) &&
-            info.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
+        locked = false
+        shiftAt = -1000L
+        spaceAt = -1000L
+        val kind = info.inputType and InputType.TYPE_MASK_CLASS
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        numeric = kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE
+        prose = kind == InputType.TYPE_CLASS_TEXT && variation in setOf(
+            InputType.TYPE_TEXT_VARIATION_NORMAL, InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE,
+            InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE, InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT,
+            InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT, InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS
+        ) && (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+        upper = shouldCapitalize()
         render()
     }
+
+    private fun shouldCapitalize(): Boolean = prose && option("capital") == 0 &&
+        (currentInputConnection?.getCursorCapsMode(TextUtils.CAP_MODE_SENTENCES) ?: 0) != 0
 
     private fun render() {
         val root = board ?: return
         val dm = resources.displayMetrics
         scale = min((root.width.takeIf { it > 0 } ?: dm.widthPixels)/945f, dm.heightPixels*0.56f/770)
         root.removeAllViews()
+        val light = option("theme") == 1
+        val ink = if (light) Color.BLACK else Color.WHITE
+        val surface = Color.parseColor(if (light) "#E3E6EB" else "#0B0B0B")
+        val panel = Color.parseColor(if (light) "#CFD5DE" else "#262626")
+        root.setBackgroundColor(surface)
+        val hand = option("hand")
+        val inset = ((root.width.takeIf { it > 0 } ?: dm.widthPixels) * 0.18f).roundToInt()
+        root.setPadding(if (hand == 2) inset else 0, 0, if (hand == 1) inset else 0, px(18))
+        if (hand != 0) scale *= 0.82f
+        if (tools == 3) {
+            fun setting(label: String, action: () -> Unit) {
+                val item = TextView(this)
+                item.text = label
+                item.gravity = Gravity.CENTER
+                item.setTextColor(ink)
+                item.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(37).toFloat())
+                item.setBackgroundColor(panel)
+                item.setOnClickListener { action() }
+                root.addView(item, LinearLayout.LayoutParams(-1, px(120)).apply { bottomMargin = px(4) })
+            }
+            setting("←   KeyGuard") { tools = 0; render() }
+            val options = layout.getJSONArray("options")
+            for (i in 0 until options.length()) {
+                val spec = options.getJSONArray(i)
+                val id = spec.getString(0)
+                val index = option(id)
+                setting(spec.getString(1) + "   ·   " + spec.getString(2 + index)) {
+                    prefs.edit().putInt(id, (index + 1) % (spec.length() - 2)).apply()
+                    if (id == "capital" && !locked) upper = shouldCapitalize()
+                    render()
+                }
+            }
+            return
+        }
         fun row(keys: List<String>, n: Int) {
             val bar = n == -1
             val line = LinearLayout(this)
-            if (bar) line.setBackgroundColor(Color.rgb(38,38,38))
+            if (bar) line.setBackgroundColor(panel)
             val margin = if (bar) 44 else 13
             line.setPadding(px(margin),0,px(margin),0)
             root.addView(line, LinearLayout.LayoutParams(-1, px(if (bar) 108 else if (n==0) 114 else 131)))
             keys.forEachIndexed { i, key ->
                 val special = key in listOf("⇧","⌫","↵","!#1","ABC","◎","1/2","2/2")
-                val weight = when (n) {
+                val weight = if (numeric) 1f else when (n) {
                     3 -> if (i==0 || i==8) 1.5f else 1f
                     4 -> listOf(1.38f,1f,1f,4.12f,1f,1.5f)[i]
                     else -> 1f
                 }
                 val cap = TextView(this)
-                cap.text = if (key == "▤") "📋" else key
+                cap.text = when {
+                    key == "▤" -> "📋"
+                    key == "⇧" && locked -> "⇪"
+                    else -> key
+                }
                 if (bar) cap.contentDescription = when (key) {
                     "☺" -> "Emojis"
                     "▤" -> "Pegar del portapapeles"
-                    "⚙" -> "Configuración de teclados"
+                    "⚙" -> "Configuración de KeyGuard"
                     "•••" -> "Más opciones"
                     "←" -> "Volver"
                     else -> key
                 }
                 cap.gravity = Gravity.CENTER
-                cap.setTextColor(if (key=="⇧" && upper && !symbols) Color.rgb(79,148,235) else Color.WHITE)
+                cap.setTextColor(if (key=="⇧" && upper && !symbols) Color.rgb(79,148,235) else ink)
                 cap.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
                     px(if (key.length>4) 30 else if (key.length>=3) 38 else if (bar) 43 else 51).toFloat())
                 cap.background = GradientDrawable().apply {
                     cornerRadius = px(if (bar) 44 else 13).toFloat()
-                    setColor(Color.parseColor(if (key == "•••") "#00000000" else if (bar) "#404040" else if (special) "#181818" else "#2D2D2D"))
+                    setColor(Color.parseColor(when {
+                        key == "•••" -> "#00000000"
+                        light && (bar || special) -> "#BFC8D4"
+                        light -> "#FFFFFF"
+                        bar -> "#404040"
+                        special -> "#181818"
+                        else -> "#2D2D2D"
+                    }))
                 }
                 cap.setOnClickListener { press(key) }
                 val accent = mapOf("a" to "á","e" to "é","i" to "í","o" to "ó","u" to "ú")[key.lowercase()]
@@ -111,12 +176,28 @@ class Keyboard : InputMethodService() {
             else -> "toolbar"
         })
         row(List(toolbar.length()) { toolbar.getString(it) }, -1)
+        if (numeric) {
+            val input = currentInputEditorInfo?.inputType ?: 0
+            val phone = (input and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_PHONE
+            row(listOf("1","2","3","⌫"),1)
+            row(listOf("4","5","6",if (phone) "+" else "◎"),2)
+            row(listOf("7","8","9",if (phone) "*" else "↵"),3)
+            val last = mutableListOf("0")
+            if (phone) last.addAll(listOf("#","◎","↵"))
+            else {
+                if (input and InputType.TYPE_NUMBER_FLAG_SIGNED != 0) last.add(0,"-")
+                if (input and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0) last.add(".")
+            }
+            row(last,4)
+            return
+        }
         val rows = layout.getJSONArray(when (page) {
             1 -> "symbols"
             2 -> "symbols2"
             else -> "letters"
         })
         for (n in 0..3) {
+            if (n == 0 && !symbols && option("numbers") != 0) continue
             val keys = rows.getString(n).map {
                 if (!upper && !symbols) it.lowercase() else it.toString()
             }
@@ -124,22 +205,30 @@ class Keyboard : InputMethodService() {
         }
         val bottom = layout.getJSONArray("bottom")
         row((0..5).map { if (it==0 && symbols) "ABC" else bottom.getString(it) },4)
-        root.setPadding(0,0,0,px(18))
+
     }
 
     private fun press(key: String) {
         val editor = currentInputConnection ?: return
+        val now = SystemClock.uptimeMillis()
+        val isSpace = key.startsWith("Español")
+        val doubleSpace = isSpace && now - spaceAt <= 400
+        spaceAt = -1000L
+        if (key != "⇧") shiftAt = -1000L
         when (key) {
             "☺" -> tools = 1
-            "⚙" -> startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "⚙" -> tools = 3
             "•••" -> tools = 2
             "←" -> tools = 0
-            "▤" -> getSystemService(ClipboardManager::class.java).primaryClip?.let {
+            "▤" -> getSystemService(ClipboardManager::class.java)?.primaryClip?.let {
                 if (it.itemCount > 0) it.getItemAt(0).text?.let { text -> editor.commitText(text,1) }
             }
-            "◎" -> getSystemService(InputMethodManager::class.java).showInputMethodPicker()
-            "⇧" -> upper = !upper
+            "◎" -> getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+            "⇧" -> {
+                locked = !locked && now - shiftAt <= 400
+                upper = locked || !upper
+                shiftAt = if (locked) -1000L else now
+            }
             "!#1","2/2" -> page = 1
             "1/2" -> page = 2
             "ABC" -> page = 0
@@ -147,9 +236,25 @@ class Keyboard : InputMethodService() {
                     else editor.deleteSurroundingTextInCodePoints(1,0)
             "↵" -> if (!sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
             else -> {
-                editor.commitText(if (key.startsWith("Español")) " " else key,1)
-                if (key.first().isLetter() && !key.startsWith("Español") && upper) upper = false
-                else return
+                if (isSpace) {
+                    val replace = doubleSpace && prose && option("period") == 0 &&
+                        editor.getSelectedText(0).isNullOrEmpty() &&
+                        editor.getTextBeforeCursor(2, 0)?.let {
+                            it.length == 2 && it[0].isLetterOrDigit() && it[1] == ' '
+                        } == true
+                    if (replace) {
+                        editor.beginBatchEdit()
+                        try {
+                            if (editor.deleteSurroundingText(1, 0)) editor.commitText(". ", 1)
+                            else editor.commitText(" ", 1)
+                        } finally { editor.endBatchEdit() }
+                    } else if (editor.commitText(" ", 1)) spaceAt = now
+                    upper = locked || shouldCapitalize()
+                } else {
+                    editor.commitText(key, 1)
+                    if (key.first().isLetter() && upper && !locked) upper = false
+                    else return
+                }
             }
         }
         render()

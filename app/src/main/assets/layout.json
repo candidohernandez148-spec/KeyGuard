@@ -46,5 +46,38 @@
     "ü",
     "@",
     "#"
+  ],
+  "options": [
+    [
+      "hand",
+      "Una mano",
+      "Completo",
+      "Izquierda",
+      "Derecha"
+    ],
+    [
+      "theme",
+      "Tema",
+      "Oscuro",
+      "Claro"
+    ],
+    [
+      "numbers",
+      "Fila de números",
+      "Sí",
+      "No"
+    ],
+    [
+      "capital",
+      "Mayúscula inicial",
+      "Sí",
+      "No"
+    ],
+    [
+      "period",
+      "Doble espacio para punto",
+      "Sí",
+      "No"
+    ]
   ]
 }
