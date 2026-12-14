@@ -1,0 +1,8 @@
+*.apk
+*.apkm
+*.mpp
+*.jar
+*.keystore
+*.jks
+*.bks
+__pycache__/
