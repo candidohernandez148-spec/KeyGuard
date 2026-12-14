@@ -1,5 +1,7 @@
-"""Aplica únicamente Feed filter de HushFeed al APK global de TikTok."""
+"""Aplica un perfil local de KeyGuard al APK global de TikTok."""
 import argparse
+import json
+from perfiles import MODOS, perfil, opciones
 import hashlib
 import shutil
 import subprocess
@@ -32,7 +34,11 @@ def download(folder, asset):
     return path
 
 
-def patch(apk):
+def patch(apk, modo="normal", palabras=(), contador=False, propio=False):
+    args = opciones(perfil(modo, palabras, contador))
+    local = Path("KeyGuard-0.88.0.mpp").resolve() if propio else None
+    if local and not local.is_file():
+        raise FileNotFoundError("Ejecuta primero python3 construir.py")
     output = apk.with_name("TikTok-48.2.1-KeyGuard.apk")
     if output.exists():
         raise FileExistsError(f"Ya existe {output}. Muévelo antes de continuar.")
@@ -41,10 +47,10 @@ def patch(apk):
     with tempfile.TemporaryDirectory(dir=apk.parent) as tmp:
         folder = Path(tmp)
         jar = download(folder, MORPHE)
-        bundle = download(folder, HUSH)
+        bundle = local or download(folder, HUSH)
         result = folder / "patched.apk"
         subprocess.run(["java", "-Xmx2g", "-jar", str(jar), "patch",
-                        "--exclusive", "-p", str(bundle), "-e", "Feed filter",
+                        "--exclusive", "-p", str(bundle), *args,
                         "--save-original", "OFF", "-o", str(result), str(apk)], check=True)
         if not result.is_file() or not result.stat().st_size:
             raise ValueError("Morphe no generó el APK.")
@@ -54,9 +60,23 @@ def patch(apk):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("apk", type=Path, help="APK original de TikTok 48.2.1")
+    parser.add_argument("--modo", choices=MODOS, default="limpio")
+    parser.add_argument("--bloquear", action="append", default=[], metavar="TEXTO")
+    parser.add_argument("--contador", action="store_true", help="Muestra el recuento de filtrados")
+    parser.add_argument("--propio", action="store_true", help="Usa el paquete compilado localmente")
+    parser.add_argument("--ver", action="store_true", help="Revisar opciones sin descargar ni instalar")
+    parser.add_argument("apk", nargs="?", type=Path, help="APK original de TikTok 48.2.1")
     args = parser.parse_args()
     try:
-        print("APK generado:", patch(args.apk.resolve()))
+        if args.ver:
+            print(json.dumps(perfil(args.modo, args.bloquear, args.contador),
+                             ensure_ascii=False, indent=2))
+            parser.exit()
+        if not args.apk:
+            parser.error("Se requiere el APK o --ver")
+        if args.modo == "siguiendo" and not args.propio:
+            print("Sin --propio se abre Siguiendo sin filtrar autores por relación.")
+        print("APK generado:", patch(args.apk.resolve(), args.modo, args.bloquear,
+                                     args.contador, args.propio))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Error: {error}\n")

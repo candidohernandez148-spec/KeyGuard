@@ -1,0 +1,52 @@
+"""Compila en una copia temporal de HushFeed con el filtro propio de KeyGuard."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+REV = "a756b5586d4c3ebd3cec038fd1f93df8c9f83743"
+SOURCE = "extensions/tiktok/src/main/java/app/morphe/extension/tiktok/feedfilter"
+HOOK = "        boolean seenHeldBack = isTikTokFeedItemList(owner)"
+RULE = """        if (isTikTokFollowFeedList(owner) && KeyGuardFollowing.INSTANCE.getEnabled()) {
+            activeContentFilters.add(KeyGuardFollowing.INSTANCE);
+        }
+"""
+
+
+def integrate(folder):
+    target = folder / "FeedItemsFilter.java"
+    code = target.read_text(encoding="utf-8")
+    if code.count(HOOK) != 1 or "KeyGuardFollowing" in code:
+        raise ValueError("Versión de FeedItemsFilter incompatible")
+    shutil.copyfile(Path(__file__).with_name("KeyGuardFollowing.java"),
+                    folder / "KeyGuardFollowing.java")
+    target.write_text(code.replace(HOOK, RULE + HOOK), encoding="utf-8")
+
+
+def build():
+    sdk = os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT")
+    if not sdk or not Path(sdk).is_dir():
+        raise ValueError("Configura ANDROID_HOME con la ruta del SDK de Android")
+    output = Path("KeyGuard-0.88.0.mpp")
+    if output.exists():
+        raise FileExistsError(output)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "source"
+        subprocess.run(["git", "clone", "--depth", "1", "--branch", "v0.88.0",
+                        "https://github.com/SysAdminDoc/HushFeed.git", str(root)], check=True)
+        if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() != REV:
+            raise ValueError("La revisión de HushFeed no coincide")
+        integrate(root / SOURCE)
+        (root / "local.properties").write_text(
+            "sdk.dir=" + Path(sdk).resolve().as_posix() + "\n", encoding="utf-8")
+        wrapper = "gradlew.bat" if os.name == "nt" else "gradlew"
+        subprocess.run([str(root / wrapper), "--no-daemon", ":patches:buildAndroid"],
+                       cwd=root, check=True)
+        bundle, = (root / "patches/build/release").glob("patches-*.mpp")
+        shutil.copyfile(bundle, output)
+    print(output)
+
+
+if __name__ == "__main__":
+    build()

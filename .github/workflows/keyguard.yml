@@ -1,0 +1,31 @@
+name: KeyGuard
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Probar perfiles y filtro Java
+        run: python3 -m unittest -v
+      - name: Compilar extensión con HushFeed
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 construir.py
