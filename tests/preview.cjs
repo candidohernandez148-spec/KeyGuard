@@ -10,7 +10,13 @@ function keys(){return elements.section.children.slice(1).map(row=>row.children.
 tap('!#1')
 const first=[...'1234567890']
 assert.deepEqual(keys(),[first,[...'+×÷=/_<>[]'],[...'!@#$%^&*()'],['1/2','-',"'","\u0022",':',';',',','?','⌫'],['ABC',...layout.bottom.slice(1)]])
+const secondRows=['1234567890','\x60~\\|{}€£¥₩','°•○●□■♤♡◇♧','☆▪¤《》¡¿']
+assert.deepEqual(layout.symbols2,secondRows)
 for(const page of ['symbols','symbols2']){
+ if(page==='symbols2'){
+  assert.deepEqual(keys(),[first,[...secondRows[1]],[...secondRows[2]],
+   ['2/2',...secondRows[3],'⌫'],['ABC',...layout.bottom.slice(1)]])
+ }
  const chars=layout[page].join('')
  const before=elements.textarea.value
  for(const k of chars)tap(k)
