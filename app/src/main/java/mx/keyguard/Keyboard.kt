@@ -1,11 +1,9 @@
 package mx.keyguard
 
 import android.content.ClipboardManager
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
-import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
@@ -60,7 +58,7 @@ class Keyboard : InputMethodService() {
             val bar = n == -1
             val line = LinearLayout(this)
             if (bar) line.setBackgroundColor(Color.rgb(38,38,38))
-            val margin = if (bar) 0 else 13
+            val margin = if (bar) 44 else 13
             line.setPadding(px(margin),0,px(margin),0)
             root.addView(line, LinearLayout.LayoutParams(-1, px(if (bar) 108 else if (n==0) 114 else 131)))
             keys.forEachIndexed { i, key ->
@@ -71,14 +69,21 @@ class Keyboard : InputMethodService() {
                     else -> 1f
                 }
                 val cap = TextView(this)
-                cap.text = key
+                cap.text = if (key == "▤") "📋" else key
+                if (bar) cap.contentDescription = when (key) {
+                    "☺" -> "Emojis"
+                    "▤" -> "Pegar del portapapeles"
+                    "•••" -> "Más opciones"
+                    "←" -> "Volver"
+                    else -> key
+                }
                 cap.gravity = Gravity.CENTER
                 cap.setTextColor(if (key=="⇧" && upper && !symbols) Color.rgb(79,148,235) else Color.WHITE)
                 cap.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
                     px(if (key.length>4) 30 else if (key.length>=3) 38 else if (bar) 43 else 51).toFloat())
                 cap.background = GradientDrawable().apply {
                     cornerRadius = px(if (bar) 44 else 13).toFloat()
-                    setColor(Color.parseColor(if (bar) "#404040" else if (special) "#181818" else "#2D2D2D"))
+                    setColor(Color.parseColor(if (key == "•••") "#00000000" else if (bar) "#404040" else if (special) "#181818" else "#2D2D2D"))
                 }
                 cap.setOnClickListener { press(key) }
                 val accent = mapOf("a" to "á","e" to "é","i" to "í","o" to "ó","u" to "ú")[key.lowercase()]
@@ -86,18 +91,23 @@ class Keyboard : InputMethodService() {
                     press(if (upper) accent.uppercase() else accent)
                     true
                 }
-                val gap = px(if (bar) 37 else 7)
-                line.addView(cap, LinearLayout.LayoutParams(0,-1,weight).apply {
+                if (bar && i > 0) {
+                    line.addView(android.widget.Space(this), LinearLayout.LayoutParams(0, 1, 1f))
+                }
+                val gap = px(if (bar) 0 else 7)
+                val params = if (bar) LinearLayout.LayoutParams(px(79),px(79))
+                    else LinearLayout.LayoutParams(0,-1,weight)
+                line.addView(cap, params.apply {
                     setMargins(gap,px(if (n==0) 20 else 14),gap,px(if (n==0) 10 else 15))
                 })
             }
         }
-        val toolbar = when (tools) {
-            1 -> listOf("←","😀","😂","😍","👍","❤️")
-            2 -> listOf("←","¿","¡","ü","@","#")
-            else -> listOf("☺","▤","⌨","🎙︎","⚙","•••")
-        }
-        row(toolbar,-1)
+        val toolbar = layout.getJSONArray(when (tools) {
+            1 -> "emoji"
+            2 -> "shortcuts"
+            else -> "toolbar"
+        })
+        row(List(toolbar.length()) { toolbar.getString(it) }, -1)
         val rows = layout.getJSONArray(when (page) {
             1 -> "symbols"
             2 -> "symbols2"
@@ -123,8 +133,7 @@ class Keyboard : InputMethodService() {
             "▤" -> getSystemService(ClipboardManager::class.java).primaryClip?.let {
                 if (it.itemCount > 0) it.getItemAt(0).text?.let { text -> editor.commitText(text,1) }
             }
-            "⌨","◎","🎙︎" -> getSystemService(InputMethodManager::class.java).showInputMethodPicker()
-            "⚙" -> startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "◎" -> getSystemService(InputMethodManager::class.java).showInputMethodPicker()
             "⇧" -> upper = !upper
             "!#1","2/2" -> page = 1
             "1/2" -> page = 2
