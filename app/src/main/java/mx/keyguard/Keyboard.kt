@@ -105,11 +105,19 @@ class Keyboard : InputMethodService() {
     private val words by lazy { Words(this, layout) }
     private var calculator = Calculator()
     private var correction: Pair<String,String>? = null
-    private var category = 0
+    private val panels = PanelState()
     private var settingsPage = 0
-    private var clipAt = 0L
-    private var savedClip: String? = null
-    private val expireClip = Runnable { savedClip = null }
+    private val expireClip = Runnable {
+        panels.prune(SystemClock.elapsedRealtime())
+        if (tools == 6 && isInputViewShown) render() else scheduleExpiry()
+    }
+
+    private fun scheduleExpiry() {
+        mainHandler.removeCallbacks(expireClip)
+        val next = panels.cards.minOfOrNull { it.expires } ?: return
+        mainHandler.postDelayed(expireClip, (next-SystemClock.elapsedRealtime()).coerceAtLeast(1L))
+    }
+
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun onFinishInput() {
@@ -123,7 +131,7 @@ class Keyboard : InputMethodService() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(expireClip)
-        savedClip = null
+        panels.cards.clear()
         words.close()
         super.onDestroy()
     }
@@ -184,18 +192,14 @@ class Keyboard : InputMethodService() {
         spaceAt = -1000L
     }
 
-    private fun saveClipboard() {
-        if (!prose) return
-        val manager = getSystemService(ClipboardManager::class.java) ?: return
-        val clip = manager.primaryClip ?: return
+    private fun saveClipboard(): Boolean {
+        if (!prose) return false
+        val manager = getSystemService(ClipboardManager::class.java) ?: return false
+        val clip = manager.primaryClip ?: return false
         if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true ||
-            clip.itemCount == 0) return
-        val text = clip.getItemAt(0).text?.toString() ?: return
-        if (text.isBlank() || text.length > 2000) return
-        savedClip = text
-        clipAt = SystemClock.elapsedRealtime()
-        mainHandler.removeCallbacks(expireClip)
-        mainHandler.postDelayed(expireClip, 60000)
+            clip.itemCount == 0) return false
+        val text = clip.getItemAt(0).text?.toString() ?: return false
+        return panels.add(text, SystemClock.elapsedRealtime())
     }
 
     override fun onCreateInputView(): View {
@@ -218,6 +222,7 @@ class Keyboard : InputMethodService() {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         correction=null
+        panels.reset()
         settingsPage=0
         page = 0
         tools = 0
@@ -294,7 +299,7 @@ class Keyboard : InputMethodService() {
                 line.addView(item,LinearLayout.LayoutParams(0,-1,1f).apply { setMargins(px(6),px(5),px(6),px(5)) })
             }
         }
-        fun open(id: Int) { tools = id; render() }
+        fun open(id: Int) { panels.action=""; tools = id; render() }
         fun insert(text: String) { currentInputConnection?.commitText(text,1); upper = locked; open(0) }
         if (tools == 3) {
             val options = layout.getJSONArray("options")
@@ -334,13 +339,13 @@ class Keyboard : InputMethodService() {
             }
             return
         }
-        if (tools == 1) {
-            val categories = layout.getJSONObject("categories")
-            val names = listOf("Caras","Manos","Favoritos")
-            buttons(listOf("←")+names) { if(it=="←") open(0) else {category=names.indexOf(it);render()} }
-            for (group in categories.getString(names[category]).split(" ").chunked(6))
-                buttons(group) { currentInputConnection?.commitText(it,1) }
-            buttons(listOf("⌫","Listo")) { if(it=="⌫") erase() else open(0) }
+        if (tools == 1 || tools == 6) {
+            val view = Panels(root, panels, layout, ::px, ink, panel, prose, ::render) { open(0) }
+            if (tools == 1) view.emojis({ currentInputConnection?.commitText(it,1) }, ::erase)
+            else {
+                view.clips(::saveClipboard, { press("▤"); open(0) }, ::insert)
+                scheduleExpiry()
+            }
             return
         }
         if (tools == 2) {
@@ -382,20 +387,6 @@ class Keyboard : InputMethodService() {
             }
             for (group in listOf("789÷","456×","123−","0.=+","C⌫"))
                 buttons(group.map { it.toString() }) { calculator.input(it); render() }
-            return
-        }
-        if (tools==6) {
-            buttons(listOf("←  Portapapeles")) { open(0) }
-            buttons(listOf("Pegar texto actual")) { press("▤"); open(0) }
-            if (prose) {
-                buttons(listOf("Guardar copia 60 s")) { saveClipboard(); render() }
-                if (savedClip != null && SystemClock.elapsedRealtime()-clipAt < 60000)
-                    buttons(listOf("Pegar copia","Borrar copia")) {
-                        if (it=="Pegar copia" && SystemClock.elapsedRealtime()-clipAt < 60000)
-                            savedClip?.let { value -> insert(value) }
-                        else { savedClip=null; render() }
-                    }
-            }
             return
         }
         val letters = mutableMapOf<View,String>()
@@ -538,7 +529,7 @@ class Keyboard : InputMethodService() {
             "⚙" -> tools = 3
             "•••" -> tools = 2
             "←" -> tools = 0
-            "▤" -> if (tools!=6) tools=6 else getSystemService(ClipboardManager::class.java)?.primaryClip?.let {
+            "▤" -> if (tools!=6) { panels.action=""; tools=6 } else getSystemService(ClipboardManager::class.java)?.primaryClip?.let {
                 if (it.itemCount > 0) it.getItemAt(0).text?.let { text -> editor.commitText(text,1) }
             }
             "◎" -> getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()

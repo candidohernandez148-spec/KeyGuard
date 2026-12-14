@@ -2,7 +2,8 @@ const assert=require('node:assert/strict'), fs=require('fs');
 const element=()=>({children:[],style:{},append(b){this.children.push(b)},replaceChildren(){this.children=[]},setAttribute(){},selectionStart:0,selectionEnd:0,value:'',setRangeText(k,a,z){this.value=this.value.slice(0,a)+k+this.value.slice(z);this.selectionStart=this.selectionEnd=a+k.length},focus(){}})
 const elements={}, document={createElement:element,querySelector:s=>elements[s]??=element()}
 eval(fs.readFileSync('KeyGuard.html','utf8').split('<script>')[1].split('</script>')[0])
-function tap(key,long=false){const b=elements.section.children.flatMap(row=>row.children.length?row.children:[row]).find(k=>k.textContent===key);assert(b,key);if(long){b.onpointerdown({preventDefault(){}});const now=Date.now;Date.now=()=>now()+500;b.onclick();Date.now=now}else b.onclick()}
+function flatten(el){return [el,...el.children.flatMap(flatten)]}
+function tap(key,long=false){const b=flatten(elements.section).find(k=>k.textContent===key&&k.onclick);assert(b,key);if(long){b.onpointerdown({preventDefault(){}});const now=Date.now;Date.now=()=>now()+500;b.onclick();Date.now=now}else b.onclick()}
 for(const k of ['Ñ','a','⌫','!#1','1/2','¿','ABC','a','☺','😀','⌫','←'])tap(k)
 tap('e',true);assert.equal(elements.textarea.value,'Ñ¿aé');console.log('OK')
 const layout=JSON.parse(fs.readFileSync('app/src/main/assets/layout.json','utf8'))
@@ -50,7 +51,7 @@ assert.deepEqual(keys()[0],first)
 for (const key of ['1/2','ABC']){
  tap(key)
  tap('☺')
- assert.deepEqual(toolbar(),layout.emoji)
+ assert.deepEqual(toolbar(),['←','⌂','☺','★','⌕','⌫'])
  tap('←')
  tap('•••')
  assert.deepEqual(toolbar(),layout.shortcuts)
@@ -90,5 +91,33 @@ enter('');tap('b');tap('d');tap('s');extra('Buenos días');assert.equal(box.valu
 tap('⚙');tap('Ajustes 1/2  ›');tap('Corregir al dar espacio · No');tap('←   KeyGuard')
 enter('grasias');tap(space);assert.equal(box.value,'gracias ');tap('⌫');assert.equal(box.value,'grasias')
 enter('año');tap(space);assert.equal(box.value,'año ')
-tap('☺');extra('Favoritos');extra('🇲🇽');tap('←');tap('⌫');assert.equal(box.value,'año ')
+tap('☺');tap('⚑');tap('🇲🇽');tap('←');tap('⌫');assert.equal(box.value,'año ')
 console.log('Grafemas, selección, cursor, sugerencias, corrección reversible y emojis correctos')
+tap('☺')
+const grid=()=>elements.section.children[2].children
+assert.equal(grid().length,layout.categories.Caras.split(' ').length)
+assert.equal(grid().slice(0,8).map(k=>k.textContent).join(' '),'😀 😃 😄 😁 😆 😅 🤣 😂')
+assert.equal(grid().slice(40,48).map(k=>k.textContent).join(' '),'😶 🫥 😶‍🌫️ 😏 😒 🙄 😬 😮‍💨')
+tap('⌕');tap('México');tap('🇲🇽');tap('◷')
+assert.equal(grid()[0].textContent,'🇲🇽')
+tap('←')
+const originalNow=Date.now
+let clock=100000
+Date.now=()=>clock
+enter('uno');tap('▤');tap('＋');tap('＋')
+function tiles(){return grid().flatMap(c=>c.children).map(c=>c.textContent)}
+assert.deepEqual(tiles(),['uno'])
+tap('📌');tap('uno')
+assert.deepEqual(tiles(),['📌 uno'])
+for(let i=0;i<14;i++){enter('tarjeta '+i);tap('＋')}
+assert.equal(tiles().length,12)
+assert.equal(grid().length,3)
+tap('Mostrar menos');assert.equal(tiles().length,3)
+tap('Mostrar más');tap('🗑');tap('tarjeta 13')
+assert.equal(tiles().length,11)
+clock+=60001
+tap('Mostrar menos');assert.deepEqual(tiles(),['📌 uno'])
+enter('');tap('📌 uno');assert.equal(box.value,'uno')
+clock+=540000;tap('▤');assert.equal(tiles().length,0)
+tap('←');Date.now=originalNow
+console.log('Emojis, temas, recientes, fijación, tres columnas, límites y caducidad correctos')

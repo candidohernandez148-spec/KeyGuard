@@ -21,6 +21,27 @@ section.estrecha div:not(:first-child){gap:.7cqw}
 section.amplia div:not(:first-child){gap:2cqw}
 section.rectas div:not(:first-child) button{border-radius:.3cqw}
 section.redondas div:not(:first-child) button{border-radius:3cqw}
+.panelbar,.paneltabs,.cliphead{display:flex;align-items:center;height:11.43cqw;background:#262626;padding:0 2cqw}
+.paneltabs,.cliphead{background:#181818;height:10.4cqw;border-bottom:1px solid #343434}
+section article button{background:transparent;touch-action:manipulation;color:#ccc;height:100%;font-size:4.6cqw}
+section article button.chosen{color:#52a4ff;background:#143b64;border-radius:50%}
+.panelbar button{height:8.5cqw;max-width:8.5cqw;border-radius:50%}
+.panelbar{justify-content:space-between;padding:0 3cqw}
+.clipbar span{flex:1;padding-left:2cqw;color:#bbb;font-size:4.25cqw}
+.clipbar button{font-size:4cqw;margin:0 .55cqw}
+.cliphead{justify-content:space-between;font:bold 3.6cqw system-ui;padding:0 3cqw}
+.cliphead button{flex:none;font:bold 3.4cqw system-ui}
+.emojigrid,.cardgrid{height:58.6cqw;overflow-y:auto;overscroll-behavior:contain;background:#181818;scrollbar-width:thin}
+.emojigrid{display:grid;grid-template-columns:repeat(8,1fr);grid-auto-rows:9.74cqw;padding:1.6cqw 2cqw}
+.emojigrid button{font-size:6.2cqw;touch-action:pan-y}
+.emojigrid small{grid-column:1/-1;text-align:center}
+.cardgrid{display:flex;gap:2cqw;padding:1.8cqw;font:3.6cqw system-ui}
+.cardgrid nav{flex:1;min-width:0}
+section .cardgrid button{width:100%;display:-webkit-box;-webkit-line-clamp:10;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;min-height:28cqw;height:auto;margin-bottom:2cqw;padding:1.6cqw 2cqw;text-align:left;background:#f2f2f2;border-radius:3cqw;font:4.6cqw/1.2 system-ui;touch-action:pan-y}
+section.light article{background:#e3e6eb;color:#121212}
+section.light article button,section.light .clipbar span{background:transparent;color:#171717}
+section.light article button.chosen{background:#c4daf6;color:#044987}
+section.light .cardgrid button{background:#fff}
 </style>
 <main><header>KeyGuard <small>ES · México</small></header><textarea inputmode=none spellcheck=false aria-label="Prueba de escritura" placeholder="Escribe aquí…"></textarea><p>Mantén pulsada una vocal para acentuarla.</p><aside></aside><section></section></main>
 <script>
@@ -56,14 +77,6 @@ const layout={
     "▤",
     "⚙",
     "•••"
-  ],
-  "emoji": [
-    "←",
-    "😀",
-    "😂",
-    "😍",
-    "👍",
-    "❤️"
   ],
   "shortcuts": [
     "←",
@@ -159,9 +172,15 @@ const layout={
     ]
   ],
   "categories": {
-    "Caras": "😀 😃 😄 😁 😆 😅 😂 🤣 😊 🥰 😍 😘 😎 🤔 😢 😭 😡 🥹 🥳 😴 😇 😋 😉 🤗",
-    "Manos": "👍 👎 👌 ✌️ 👏 🙌 🤝 🙏 👋 🤞 💪 👍🏽 👩‍💻 👨‍💻 🧑‍🔧 👨‍👩‍👧‍👦",
-    "Favoritos": "❤️ 💙 💚 🧡 💜 💔 💯 🎉 🎂 🎁 ✨ 🔥 ✅ ⭐ 🇲🇽 🌮 ☕ ⚽ 🐶 🐱 🌵 ☀️ 🌙 🌊"
+    "Caras": "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 🫠 😉 😊 😇 🥰 😍 🤩 😘 😗 ☺️ 😚 😙 🥲 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🫢 🫣 🤫 🤔 🫡 🤐 🤨 😐 😑 😶 🫥 😶‍🌫️ 😏 😒 🙄 😬 😮‍💨 🤥 🫨 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 😵‍💫 🤯 🤠 🥳 🥸 😎 🤓 🧐 😕 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 🥹 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 😤 😡 😠 🤬 😈 👿 💀 👻 🤖 👽",
+    "Manos": "👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🫶 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💪 👍🏽 👩‍💻 👨‍💻 🧑‍🔧 👨‍👩‍👧‍👦",
+    "Animales": "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🦆 🦉 🦋 🐝 🐞 🐢 🐍 🐬 🐋 🦈 🐙 🦜 🐴 🐾 🌵 🌴 🌲 🌹 🌻 🌸 🌱 🍀",
+    "Comida": "🍎 🍊 🍋 🍉 🍇 🍓 🥭 🍍 🥑 🌶️ 🌽 🍞 🥚 🧀 🌮 🌯 🫔 🍕 🍔 🍟 🍜 🍣 🥗 🍤 🍨 🍩 🍪 🎂 🍫 🍿 ☕ 🧃",
+    "Viajes": "🏠 🏡 🏢 🏫 🏥 🏪 ⛪ 🏟️ 🚗 🚕 🚌 🚑 🚲 🛵 🚂 ✈️ 🚀 🚁 🚢 ⛵ 🏖️ 🏝️ 🌋 🏔️ ☀️ 🌙 🌈 ☁️ 🌧️ ⚡ ❄️ 🌊",
+    "Deportes": "⚽ 🏀 🏈 ⚾ 🎾 🏐 🎱 🏓 🥊 🥇 🏆 🎯 🎮 🎲 🎨 🎬 🎤 🎧 🎹 🎸 🏊 🚴 🏃 🏋️",
+    "Objetos": "⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 📷 💡 📚 📎 📌 ✏️ ✂️ 📋 🔑 🔒 🔔 🧰 🔍 📦 🎁 🎉 🎈 💎",
+    "Símbolos": "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 💕 💞 💘 💖 💯 🔥 ✨ ⭐ ✅ ❌ ❗ ❓ ⚠️ ♻️ ⬆️ ⬇️ ⬅️ ➡️ 🔴 🟠 🟡 🟢",
+    "Banderas": "🇲🇽 🇺🇸 🇨🇦 🇬🇹 🇧🇿 🇭🇳 🇸🇻 🇳🇮 🇨🇷 🇵🇦 🇨🇺 🇩🇴 🇵🇷 🇨🇴 🇻🇪 🇪🇨 🇵🇪 🇧🇴 🇧🇷 🇦🇷 🇨🇱 🇺🇾 🇵🇾 🇪🇸 🇫🇷 🇮🇹 🇩🇪 🇯🇵 🇨🇳 🇬🇧 🇦🇺 🇮🇳"
   },
   "phrases": {
     "bds": "Buenos días",
@@ -468,7 +487,39 @@ const layout={
     "excelente",
     "enviar",
     "escuela"
-  ]
+  ],
+  "tabs": [
+    "Recientes",
+    "Caras",
+    "Manos",
+    "Animales",
+    "Comida",
+    "Viajes",
+    "Deportes",
+    "Objetos",
+    "Símbolos",
+    "Banderas"
+  ],
+  "icons": [
+    "◷",
+    "☺",
+    "👋",
+    "🐶",
+    "🍴",
+    "⌂",
+    "⚽",
+    "📎",
+    "♡",
+    "⚑"
+  ],
+  "filters": {
+    "Risa": "😀 😃 😄 😁 😆 😅 🤣 😂",
+    "Amor": "🥰 😍 😘 ❤️ 💕 💞 💘 💖 🫶",
+    "Tristeza": "😢 😭 😔 😞 😥 😟",
+    "Fiesta": "🥳 🎁 🎉 🎈 🎂",
+    "México": "🇲🇽 🌮 🫔 🌶️ 🌵",
+    "Trabajo": "👩‍💻 👨‍💻 💻 📎 📌 ✏️ 📋"
+  }
 };
 const box=document.querySelector('textarea'),board=document.querySelector('section'),hint=document.querySelector('p')
 let upper=true,sym=0,mode=0,locked=false,lastShift=-1000,lastSpace=-1000
@@ -490,7 +541,7 @@ function move(dir){
  lastSpace=-1000
  correction=null
 }
-let settingsPage=0,correction=null,extras=document.querySelector('aside'),category=0
+let settingsPage=0,correction=null,extras=document.querySelector('aside'),category=1
 function wordsAtCursor(){
  if(box.selectionStart!==box.selectionEnd)return null
  const left=box.value.slice(0,box.selectionStart)
@@ -520,9 +571,6 @@ function showExtras(){
   })
  }else if(mode===4){
   controls(Object.values(layout.phrases),k=>{mode=0;press(k)})
- }else if(mode===1){
-  controls(Object.keys(layout.categories),k=>{category=Object.keys(layout.categories).indexOf(k)})
-  controls(Object.values(layout.categories)[category].split(' '),k=>press(k))
  }else if(mode===0&&!sym&&!prefs.suggest){
   const ctx=wordsAtCursor()
   if(ctx)controls(ctx.choices,k=>{
@@ -553,10 +601,118 @@ function wireGestures(b,k){
  b.onpointerup=b.onpointercancel=b.onlostpointercapture=stop
  b.onclick=()=>{if(!held)press(k);else draw();held=false}
 }
+let recent=[],stars=[],topic='',cards=[],cardMode='',expanded=true,expiry
+function block(style){
+ const node=document.createElement('article')
+ node.className=style;board.append(node);return node
+}
+function control(parent,label,desc,fn,on=false){
+ const b=document.createElement('button')
+ b.textContent=label;b.setAttribute('aria-label',desc);b.setAttribute('title',desc)
+ if(on)b.className='chosen'
+ b.onclick=fn;parent.append(b);return b
+}
+function pickTab(n){category=n;topic='';draw()}
+function emojiView(){
+ const top=block('panelbar')
+ for(const [label,name,n] of [['←','Teclado',-3],['⌂','Inicio',1],['☺','Caras',1],['★','Favoritos',-1],['⌕','Explorar temas',-2],['⌫','Borrar',-4]])
+  control(top,label,name,()=>n===-3?press('←'):n===-4?press('⌫'):pickTab(n),label!=='⌂'&&n===category)
+ const tabs=block('paneltabs')
+ layout.tabs.forEach((name,i)=>control(tabs,layout.icons[i],name,()=>pickTab(i),i===category))
+ const grid=block('emojigrid')
+ if(category===-2)for(const name of Object.keys(layout.filters)){
+  const tag=control(grid,name,name,()=>{topic=name;draw()},topic===name)
+  tag.style.gridColumn='span 2';tag.style.fontSize='3cqw'
+ }
+ const list=category===-2?(topic?layout.filters[topic].split(' '):[]):category===-1?stars:category===0?recent:layout.categories[layout.tabs[category]].split(' ')
+ if(!list.length){
+  const note=document.createElement('small')
+  note.textContent=category===-1?'Mantén pulsado un emoji para añadirlo':category===0?'Sin emojis recientes':'Elige un tema'
+  grid.append(note)
+ }
+ for(const emoji of list){
+  let held=false,timer
+  const key=control(grid,emoji,emoji,()=>{
+   if(held){held=false;return}
+   recent=[emoji,...recent.filter(x=>x!==emoji)].slice(0,32)
+   box.setRangeText(emoji,box.selectionStart,box.selectionEnd,'end')
+   box.scrollTop=box.scrollHeight
+  })
+  key.onpointerdown=()=>{
+   held=false
+   timer=setTimeout(()=>{
+    held=true
+    stars=stars.includes(emoji)?stars.filter(x=>x!==emoji):[emoji,...stars]
+    hint.textContent=stars.includes(emoji)?'Añadido a favoritos':'Quitado de favoritos'
+    if(category===-1)draw()
+   },500)
+  }
+  key.onpointerup=key.onpointerleave=key.onpointercancel=()=>clearTimeout(timer)
+  key.oncontextmenu=e=>e.preventDefault()
+ }
+}
+function currentText(){
+ return box.selectionStart===box.selectionEnd?box.value:box.value.slice(box.selectionStart,box.selectionEnd)
+}
+function pruneCards(){cards=cards.filter(x=>x.until>Date.now())}
+function saveCard(){
+ const text=currentText()
+ pruneCards()
+ if(!text.trim()||text.length>2000){hint.textContent='Selecciona o escribe entre 1 y 2000 caracteres.';return}
+ if(cards.some(c=>c.text===text&&c.pin))return
+ cards=cards.filter(c=>c.text!==text)
+ if(cards.length>=12){
+  const i=cards.map(c=>c.pin).lastIndexOf(false)
+  if(i<0){hint.textContent='Desfija una tarjeta para guardar otra.';return}
+  cards.splice(i,1)
+ }
+ cards.unshift({text,until:Date.now()+60000,pin:false})
+}
+function clipView(){
+ pruneCards();clearTimeout(expiry)
+ if(cards.length){
+  expiry=setTimeout(()=>{pruneCards();if(mode===6)draw()},Math.max(1,Math.min(...cards.map(c=>c.until))-Date.now()))
+  expiry.unref?.()
+ }
+ const top=block('panelbar clipbar')
+ control(top,'←','Teclado',()=>press('←'))
+ const name=document.createElement('span');name.textContent='Portapapeles';top.append(name)
+ control(top,'＋','Guardar texto de prueba',()=>{saveCard();cardMode='';draw()})
+ for(const [icon,kind] of [['📌','Fijar'],['🗑','Borrar']])
+  control(top,icon,kind,()=>{cardMode=cardMode===kind?'':kind;draw()},cardMode===kind)
+ const sub=block('cliphead')
+ const label=document.createElement('span')
+ label.textContent=cardMode==='Fijar'?'Fijar o soltar':cardMode==='Borrar'?'Toca para borrar':'Recientes'
+ sub.append(label)
+ control(sub,expanded?'Mostrar menos':'Mostrar más','Cambiar vista',()=>{expanded=!expanded;draw()})
+ const grid=block('cardgrid')
+ if(!cards.length){
+  grid.textContent='Pulsa ＋ para guardar el texto de prueba o la selección durante 60 s.'
+  return
+ }
+ const lanes=Array.from({length:3},()=>{const lane=document.createElement('nav');grid.append(lane);return lane})
+ const sorted=cards.slice().sort((a,b)=>Number(b.pin)-Number(a.pin))
+ sorted.slice(0,expanded?12:3).forEach((c,i)=>{
+  const card=control(lanes[i%3],(c.pin?'📌 ':'')+c.text,c.text,()=>{
+   if(c.until<=Date.now()){draw();return}
+   if(cardMode==='Fijar'){
+    c.pin=!c.pin;c.until=Date.now()+(c.pin?600000:60000)
+    hint.textContent=c.pin?'Fijado por 10 min':'Disponible por 60 s'
+   }else if(cardMode==='Borrar')cards=cards.filter(x=>x!==c)
+   else{box.setRangeText(c.text,box.selectionStart,box.selectionEnd,'end');mode=0}
+   cardMode='';draw()
+  })
+  card.style.color=['#ab482e','#785699','#027596','#007867','#51545a'][i%5]
+  if(c.text.length>16)card.style.fontSize='3.3cqw'
+ })
+}
+
 function draw(){
 showExtras()
 board.replaceChildren()
 board.className=[['','light','contrast'][prefs.theme],['','left','right'][prefs.hand],['','baja','alta'][prefs.height],['','estrecha','amplia'][prefs.gap],['','rectas','redondas'][prefs.shape]].join(' ')
+if(mode===1)return emojiView()
+if(mode===6)return clipView()
 if(mode===3){
  const item=(label,action)=>{const b=document.createElement('button');b.textContent=label;b.onclick=()=>{action();draw()};board.append(b)}
  item('←   KeyGuard',()=>{mode=0;settingsPage=0})
@@ -600,7 +756,10 @@ const now=Date.now(),doubleSpace=k===layout.bottom[3]&&now-lastSpace<=400
 lastSpace=-1000
 if(k!=='⇧')lastShift=-1000
 if(k==='⚙'){mode=3;draw();return}
-if(['▤','◎'].includes(k)){hint.textContent='Este acceso solo está disponible en Android.';return}
+if(k==='▤'){mode=6;cardMode='';hint.textContent='＋ guarda el texto de prueba o tu selección.';draw();return}
+if(k==='←')hint.textContent='Mantén pulsada una vocal para acentuarla.'
+if(k==='◎'){hint.textContent='Este acceso solo está disponible en Android.';return}
+if(k==='☺'){category=1;hint.textContent='Mantén pulsado un emoji para añadirlo a favoritos.'}
 if(k==='☺'||k==='•••'||k==='←')mode=k==='☺'?1:k==='•••'?2:0
 else if(k==='⇧'){
  locked=!locked&&now-lastShift<=400

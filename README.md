@@ -4,7 +4,7 @@ Teclado Android en español de México para probar en Galaxy A34 5G. Kotlin cont
 
 ## Prueba
 
-- Abre KeyGuard.html en un navegador moderno para probar la distribución, las sugerencias y la edición. El prototipo no instala un teclado. La calculadora, el motor Rust, SQLite, la vibración y el panel de copias temporales son funciones de Android.
+- Abre KeyGuard.html en un navegador moderno para probar la distribución, las sugerencias y la edición. El prototipo no instala un teclado. La calculadora, el motor Rust, SQLite, la vibración y la integración con el portapapeles del sistema son funciones de Android. En la vista previa, ＋ guarda la selección del campo de prueba o todo su contenido si no hay selección.
 - Para Android, busca una ejecución correcta de Android en GitHub Actions y descarga el artefacto KeyGuard-debug si se ha generado. Descomprime e instala el APK de prueba. No hay icono de inicio.
 - Activa KeyGuard desde Ajustes → Administración general → Lista de teclados y predeterminado. Usa el globo para cambiar de teclado. Prueba inicialmente con datos ficticios.
 
@@ -12,7 +12,9 @@ Teclado Android en español de México para probar en Galaxy A34 5G. Kotlin cont
 
 - Mantén una vocal para acentuar, pulsa dos veces ⇧ para fijar mayúsculas y dos veces espacio tras una palabra para añadir un punto. Mantén espacio y arrastra a los lados para mover el cursor. Mantén borrar para repetir.
 - !#1 muestra símbolos, 1/2 y 2/2 cambian de página y ABC vuelve a letras.
-- ☺ abre tres grupos de emojis. El portapapeles permite pegar el texto actual. Para guardar una copia temporal de hasta 2000 caracteres, pulsa Guardar copia 60 s. Solo se admite una y se descartan las marcadas como sensibles. Borrar la copia de KeyGuard no modifica el portapapeles del sistema.
+- ☺ abre 361 emojis en nueve categorías, con ocho columnas, recientes, favoritos y filtros por tema. Mantén pulsado un emoji para añadirlo o quitarlo de favoritos. Los favoritos y recientes duran mientras el servicio permanece en memoria. El dibujo depende de la fuente del dispositivo.
+- En el portapapeles pulsa Pegar actual para pegar directamente, o ＋ para conservar manualmente una tarjeta de texto de hasta 2000 caracteres. Se admiten 12 tarjetas en memoria. Las copias marcadas como sensibles no se guardan. No se muestran tarjetas en campos de contraseña.
+- Pulsa 📌 y luego una tarjeta para fijarla durante 10 minutos o soltarla. Las tarjetas sin fijar duran 60 segundos. Pulsa la papelera y una tarjeta para borrarla de KeyGuard. Esto no modifica el portapapeles de Android. No se captura automáticamente el historial.
 - ⚙ abre ajustes por páginas. Cada toque cambia el valor de una opción. Las preferencias se conservan en Android. La última página permite borrar el vocabulario aprendido o restablecer ajustes por separado.
 - ••• ofrece signos rápidos, selección, flechas, cortar, copiar, pegar, deshacer, rehacer, frases y una calculadora de operaciones sucesivas. También puedes deslizar dos dedos a izquierda o derecha para deshacer o rehacer. Las acciones dependen del editor.
 - Pulsa una sugerencia para aceptarla. Prueba «mañ», «bds» o «buenos » en una nota. El diccionario incluido es inicial. La corrección automática opcional reconoce una lista corta de errores en minúsculas. Prueba «grasias» seguido de espacio y un retroceso inmediato para recuperar la entrada original.
