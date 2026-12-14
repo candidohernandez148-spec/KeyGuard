@@ -5,3 +5,6 @@ build/
 *.jks
 *.keystore
 *.apk
+
+engine/target/
+app/src/main/jniLibs/

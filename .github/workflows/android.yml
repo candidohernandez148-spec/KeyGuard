@@ -15,7 +15,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle :app:assembleDebug --stacktrace
+      - name: Probar el motor de trazos
+        working-directory: engine
+        run: cargo test
+      - name: Compilar Rust para Android ARM64
+        working-directory: engine
+        run: |
+          rustup target add aarch64-linux-android
+          export ANDROID_NDK_HOME="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"
+          cargo build --locked --release --target aarch64-linux-android
+          mkdir -p ../app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/libkeyguard.so ../app/src/main/jniLibs/arm64-v8a/
+      - run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Verificar biblioteca nativa
+        run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep libkeyguard.so
       - uses: actions/upload-artifact@v4
         with:
           name: KeyGuard-debug

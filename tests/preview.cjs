@@ -35,7 +35,7 @@ assert.deepEqual(toolbar(),layout.toolbar)
 const beforeSettings=elements.textarea.value
 tap('⚙')
 assert.equal(elements.textarea.value,beforeSettings)
-assert.equal(elements.section.children.length,6)
+assert.equal(elements.section.children.length,7)
 tap('Tema · Oscuro')
 assert.match(elements.section.className,/light/)
 tap('Tema · Claro')
@@ -73,3 +73,22 @@ tap('⚙');tap('Doble espacio para punto · Sí');tap('Mayúscula inicial · Sí
 tap(space);tap(space);tap('b');tap('.');tap(space);tap('c')
 assert.ok(elements.textarea.value.endsWith('e  b. c'))
 console.log('Ajustes, mayúsculas y doble espacio correctos')
+const box=elements.textarea
+function enter(text){box.value=text;box.selectionStart=box.selectionEnd=text.length}
+for(const sample of ['😀','❤️','🇲🇽','👍🏽','👩‍💻','a\u0301','👨‍👩‍👧‍👦']){
+ enter('ñ'+sample);tap('⌫');assert.equal(box.value,'ñ')
+}
+enter('uno dos');box.selectionStart=4;tap('⌫');assert.equal(box.value,'uno ')
+function extra(key){
+ const b=elements.aside.children.find(x=>x.textContent===key)
+ assert.ok(b,key);b.onclick()
+}
+enter('a🇲🇽b');tap('•••');extra('◀');extra('◀');assert.equal(box.selectionStart,1)
+extra('▶');assert.equal(box.selectionStart,5);extra('Todo');tap('←');tap('⌫');assert.equal(box.value,'')
+tap('h');tap('o');extra('hola');assert.equal(box.value,'hola ')
+enter('');tap('b');tap('d');tap('s');extra('Buenos días');assert.equal(box.value,'Buenos días ')
+tap('⚙');tap('Ajustes 1/2  ›');tap('Corregir al dar espacio · No');tap('←   KeyGuard')
+enter('grasias');tap(space);assert.equal(box.value,'gracias ');tap('⌫');assert.equal(box.value,'grasias')
+enter('año');tap(space);assert.equal(box.value,'año ')
+tap('☺');extra('Favoritos');extra('🇲🇽');tap('←');tap('⌫');assert.equal(box.value,'año ')
+console.log('Grafemas, selección, cursor, sugerencias, corrección reversible y emojis correctos')
