@@ -34,6 +34,7 @@ const layout={
   "toolbar": [
     "☺",
     "▤",
+    "⚙",
     "•••"
   ],
   "emoji": [
@@ -64,7 +65,7 @@ rows.forEach((row,i)=>{
 let d=document.createElement('div');board.append(d)
 for(let k of row){
 if(i&&!upper&&!sym&&k.length===1)k=k.toLowerCase()
-let b=document.createElement('button');d.append(b);b.textContent=k;b.setAttribute('aria-label',({'☺':'Emojis','▤':'Pegar del portapapeles','•••':'Más opciones','←':'Volver'})[k]||k)
+let b=document.createElement('button');d.append(b);b.textContent=k;b.setAttribute('aria-label',({'☺':'Emojis','▤':'Pegar del portapapeles','⚙':'Configuración de teclados','•••':'Más opciones','←':'Volver'})[k]||k)
 if(icons[k])b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>'
 if(['1/2','2/2'].includes(k)){b.style.fontSize='4.55cqw';b.setAttribute('title','Cambiar página de símbolos')}
 if(['1/2','2/2'].includes(k)||'⇧⌫◎↵'.includes(k)||k==='ABC'||k==='!#1')b.className='dark'
@@ -76,7 +77,7 @@ b.onclick=()=>{let a='aeiou'.indexOf(k.toLowerCase());if(a>=0&&start&&Date.now()
 })}
 function press(k){
 let a=box.selectionStart,z=box.selectionEnd
-if(['▤','◎'].includes(k)){hint.textContent='Este acceso solo está disponible en Android.';return}
+if(['▤','⚙','◎'].includes(k)){hint.textContent='Este acceso solo está disponible en Android.';return}
 if(k==='☺'||k==='•••'||k==='←')mode=k==='☺'?1:k==='•••'?2:0
 else if(k==='⇧')upper=!upper
 else if(k==='ABC')sym=0

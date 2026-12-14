@@ -30,8 +30,12 @@ tap('1/2');tap('ABC');tap('ñ');tap('!#1')
 assert.equal(keys()[3][0],'1/2')
 console.log('Ambas páginas, borrado y regreso a letras correctos')
 function toolbar(){return elements.section.children[0].children.map(b=>b.textContent)}
-assert.deepEqual(toolbar(),['☺','▤','•••'])
+assert.deepEqual(toolbar(),['☺','▤','⚙','•••'])
 assert.deepEqual(toolbar(),layout.toolbar)
+const beforeSettings=elements.textarea.value
+tap('⚙')
+assert.equal(elements.textarea.value,beforeSettings)
+assert.match(elements.p.textContent,/Android/)
 for (const key of ['1/2','ABC']){
  tap(key)
  tap('☺')

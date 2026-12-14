@@ -1,6 +1,8 @@
 package mx.keyguard
 
 import android.content.ClipboardManager
+import android.content.Intent
+import android.provider.Settings
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
@@ -73,6 +75,7 @@ class Keyboard : InputMethodService() {
                 if (bar) cap.contentDescription = when (key) {
                     "☺" -> "Emojis"
                     "▤" -> "Pegar del portapapeles"
+                    "⚙" -> "Configuración de teclados"
                     "•••" -> "Más opciones"
                     "←" -> "Volver"
                     else -> key
@@ -128,6 +131,8 @@ class Keyboard : InputMethodService() {
         val editor = currentInputConnection ?: return
         when (key) {
             "☺" -> tools = 1
+            "⚙" -> startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "•••" -> tools = 2
             "←" -> tools = 0
             "▤" -> getSystemService(ClipboardManager::class.java).primaryClip?.let {

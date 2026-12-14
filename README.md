@@ -9,7 +9,7 @@ Teclado experimental en Kotlin para Android 9 o posterior. Distribución QWERTY 
 3. En una nota prueba «¡Qué año!» y el borrado. Mantén pulsada una vocal para acentuarla. Usa !#1 para otros signos y ••• para la ü.
 4. Vuelve al teclado anterior desde el globo. Evita escribir información sensible durante las pruebas.
 
-El portapapeles pega texto solo al pulsarlo. La barra superior muestra emojis a la izquierda, portapapeles al centro y ••• a la derecha. Para cambiar los accesos de ••• edita la lista shortcuts en app/src/main/assets/layout.json y actualiza su copia en KeyGuard.html. Conserva la flecha de regreso y hasta cinco accesos. Los iconos son provisionales. No incluye dictado propio, predicción, autocorrección ni motor Rust.
+El portapapeles pega texto solo al pulsarlo. La barra superior muestra emojis, portapapeles, configuración y •••. El engranaje abre los ajustes de teclados de Android. Para cambiar los accesos de ••• edita la lista shortcuts en app/src/main/assets/layout.json y actualiza su copia en KeyGuard.html. Conserva la flecha de regreso y hasta cinco accesos. Los iconos son provisionales. No incluye dictado propio, predicción, autocorrección ni motor Rust.
 
 Para compilar usa JDK 17, SDK Android 35 y Gradle 8.9 con `gradle :app:assembleDebug`.
 
