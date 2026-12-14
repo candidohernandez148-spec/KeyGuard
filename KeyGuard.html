@@ -5,25 +5,48 @@
 <main><header>KeyGuard <small>ES · México</small></header><textarea inputmode=none spellcheck=false aria-label="Prueba de escritura" placeholder="Escribe aquí…"></textarea><p>Mantén pulsada una vocal para acentuarla.</p><section></section></main>
 <script>
 const layout={
-  "letters": ["1234567890","QWERTYUIOP","ASDFGHJKLÑ","⇧ZXCVBNM⌫"],
-  "symbols": ["1234567890","@#$%&-+()/", "¿?!¡:;_='*", "⇧áéíóúüñ⌫"],
-  "bottom": ["!#1","◎",",","Español(México)",".","↵"]
-}
-;
+  "letters": [
+    "1234567890",
+    "QWERTYUIOP",
+    "ASDFGHJKLÑ",
+    "⇧ZXCVBNM⌫"
+  ],
+  "symbols": [
+    "1234567890",
+    "+×÷=/_<>[]",
+    "!@#$%^&*()",
+    "-'\":;,?"
+  ],
+  "bottom": [
+    "!#1",
+    "◎",
+    ",",
+    "Español(México)",
+    ".",
+    "↵"
+  ],
+  "symbols2": [
+    "1234567890",
+    "~`|•√π{}°¬",
+    "€£¥¢©®™¿¡ü",
+    "…«»±≤≥\\"
+  ]
+};
 const box=document.querySelector('textarea'),board=document.querySelector('section'),hint=document.querySelector('p')
-let upper=true,sym=false,mode=0;
+let upper=true,sym=0,mode=0;
 const icons={'⇧':'M12 2L2 13H8V22H16V13H22Z','⌫':'M2 12L8 4H20Q23 4 23 7V17Q23 20 20 20H8Z M12 9L18 15M18 9L12 15','↵':'M22 3V13Q22 18 17 18H2M7 13L2 18L7 23','◎':'M2 12A10 10 0 1 1 22 12A10 10 0 1 1 2 12M2 12H22M12 2C5 5 5 19 12 22C19 19 19 5 12 2','▤':'M8 3H6Q4 3 4 5V20Q4 22 6 22H18Q20 22 20 20V5Q20 3 18 3H16M8 2H16V6H8Z','🎙':'M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12ZM5 11A7 7 0 0 0 19 11M12 18V22M9 22H15'}
 function draw(){
 board.replaceChildren()
-let rows=[mode===1?['←','😀','😂','😍','👍','❤️']:mode===2?['←','¿','¡','ü','@','#']:['☺','▤','⌨','🎙','⚙','•••'],...layout[sym?'symbols':'letters'],layout.bottom.slice()]
-if(sym)rows[5][0]='ABC'
+let rows=[mode===1?['←','😀','😂','😍','👍','❤️']:mode===2?['←','¿','¡','ü','@','#']:['☺','▤','⌨','🎙','⚙','•••'],...layout[['letters','symbols','symbols2'][sym]],layout.bottom.slice()]
+if(sym){rows[4]=[sym+'/2',...rows[4],'⌫'];rows[5][0]='ABC'}
 rows.forEach((row,i)=>{
 let d=document.createElement('div');board.append(d)
 for(let k of row){
 if(i&&!upper&&!sym&&k.length===1)k=k.toLowerCase()
 let b=document.createElement('button');d.append(b);b.textContent=k;b.setAttribute('aria-label',k)
 if(icons[k])b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>'
-if('⇧⌫◎↵'.includes(k)||k==='ABC'||k==='!#1')b.className='dark'
+if(['1/2','2/2'].includes(k)){b.style.fontSize='4.55cqw';b.setAttribute('title','Cambiar página de símbolos')}
+if(['1/2','2/2'].includes(k)||'⇧⌫◎↵'.includes(k)||k==='ABC'||k==='!#1')b.className='dark'
 if(k==='⇧'&&upper&&!sym)b.style.color='#5297f0'
 let start=0;b.onpointerdown=e=>{start=Date.now();e.preventDefault()}
 b.oncontextmenu=e=>e.preventDefault()
@@ -34,8 +57,10 @@ function press(k){
 let a=box.selectionStart,z=box.selectionEnd
 if(['▤','⌨','🎙','⚙','◎'].includes(k)){hint.textContent='Este acceso solo está disponible en Android.';return}
 if(k==='☺'||k==='•••'||k==='←')mode=k==='☺'?1:k==='•••'?2:0
-else if(k==='⇧'){if(sym)sym=false;else upper=!upper}
-else if(k==='ABC'||k==='!#1')sym=!sym
+else if(k==='⇧')upper=!upper
+else if(k==='ABC')sym=0
+else if(k==='!#1'||k==='2/2')sym=1
+else if(k==='1/2')sym=2
 else{
 if(k==='⌫'){if(a===z&&a>0)a-=Array.from(box.value.slice(0,a)).pop().length;k=''}
 if(k===layout.bottom[3])k=' '

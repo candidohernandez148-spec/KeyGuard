@@ -16,3 +16,9 @@ Para compilar usa JDK 17, SDK Android 35 y Gradle 8.9 con `gradle :app:assembleD
 ## Vista previa
 
 Descarga KeyGuard.html y ábrelo en el navegador. Permite probar la distribución, letras, acentos, signos, emojis y borrado. Los accesos del sistema solo funcionan en Android. La distribución del HTML incluye una copia de layout.json.
+
+## Símbolos
+
+Pulsa !#1 para abrir los símbolos. Cambia de página con 1/2 y 2/2. ABC vuelve a las letras. La segunda página es provisional.
+
+Ejecuta `node tests/preview.cjs` desde la raíz para comprobar la distribución de la primera página y la escritura de ambas páginas en la lógica de la vista previa.

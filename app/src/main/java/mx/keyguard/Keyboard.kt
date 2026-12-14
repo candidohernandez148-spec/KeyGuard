@@ -24,7 +24,8 @@ class Keyboard : InputMethodService() {
     }
     private var board: LinearLayout? = null
     private var upper = true
-    private var symbols = false
+    private var page = 0
+    private val symbols get() = page != 0
     private var tools = 0
     private var scale = 1f
     private fun px(n: Int) = (n * scale).roundToInt()
@@ -43,7 +44,7 @@ class Keyboard : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        symbols = false
+        page = 0
         tools = 0
         upper = (info.inputType and InputType.TYPE_MASK_VARIATION) !in listOf(128,144,224,32) &&
             info.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
@@ -63,7 +64,7 @@ class Keyboard : InputMethodService() {
             line.setPadding(px(margin),0,px(margin),0)
             root.addView(line, LinearLayout.LayoutParams(-1, px(if (bar) 108 else if (n==0) 114 else 131)))
             keys.forEachIndexed { i, key ->
-                val special = key in listOf("⇧","⌫","↵","!#1","ABC","◎")
+                val special = key in listOf("⇧","⌫","↵","!#1","ABC","◎","1/2","2/2")
                 val weight = when (n) {
                     3 -> if (i==0 || i==8) 1.5f else 1f
                     4 -> listOf(1.38f,1f,1f,4.12f,1f,1.5f)[i]
@@ -97,10 +98,17 @@ class Keyboard : InputMethodService() {
             else -> listOf("☺","▤","⌨","🎙︎","⚙","•••")
         }
         row(toolbar,-1)
-        val rows = layout.getJSONArray(if (symbols) "symbols" else "letters")
-        for (n in 0..3) row(rows.getString(n).map {
-            if (!upper && !symbols) it.lowercase() else it.toString()
-        },n)
+        val rows = layout.getJSONArray(when (page) {
+            1 -> "symbols"
+            2 -> "symbols2"
+            else -> "letters"
+        })
+        for (n in 0..3) {
+            val keys = rows.getString(n).map {
+                if (!upper && !symbols) it.lowercase() else it.toString()
+            }
+            row(if (symbols && n == 3) listOf("$page/2") + keys + "⌫" else keys, n)
+        }
         val bottom = layout.getJSONArray("bottom")
         row((0..5).map { if (it==0 && symbols) "ABC" else bottom.getString(it) },4)
         root.setPadding(0,0,0,px(18))
@@ -117,8 +125,10 @@ class Keyboard : InputMethodService() {
             }
             "⌨","◎","🎙︎" -> getSystemService(InputMethodManager::class.java).showInputMethodPicker()
             "⚙" -> startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            "⇧" -> if (symbols) symbols = false else upper = !upper
-            "!#1","ABC" -> symbols = !symbols
+            "⇧" -> upper = !upper
+            "!#1","2/2" -> page = 1
+            "1/2" -> page = 2
+            "ABC" -> page = 0
             "⌫" -> if (!editor.getSelectedText(0).isNullOrEmpty()) editor.commitText("",1)
                     else editor.deleteSurroundingTextInCodePoints(1,0)
             "↵" -> if (!sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
