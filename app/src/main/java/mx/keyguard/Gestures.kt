@@ -77,27 +77,7 @@ fun View.holdToRepeat(erase: () -> Unit) {
 }
 
 @SuppressLint("ClickableViewAccessibility")
-fun View.spaceDrag(move: (Int) -> Unit) {
-    var x = 0f
-    var active = false
-    setOnLongClickListener { active = true; true }
-    setOnTouchListener { _, e ->
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { x = e.rawX; active = false }
-            MotionEvent.ACTION_MOVE -> if (active) {
-                val step = resources.displayMetrics.density * 14
-                val delta = ((e.rawX-x)/step).toInt().coerceIn(-10,10)
-                repeat(abs(delta)) { move(if (delta<0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT) }
-                x += step*delta
-            } else x = e.rawX
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> active = false
-        }
-        false
-    }
-}
-
-@SuppressLint("ClickableViewAccessibility")
-fun View.traceLetters(letters: Map<View,String>, accept: (String) -> Unit) {
+fun KeyLabel.traceLetters(letters: Map<View,String>, accept: (String) -> Unit) {
     val location = IntArray(2)
     var path = ""
     var tracing = false
@@ -109,7 +89,7 @@ fun View.traceLetters(letters: Map<View,String>, accept: (String) -> Unit) {
                 path = letters[this].orEmpty()
                 tracing = false
                 longPress = false
-                postDelayed(longTimeout, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                postDelayed(longTimeout, delayMs)
             }
             MotionEvent.ACTION_MOVE -> if (!longPress || tracing) {
                 for ((key, label) in letters) {

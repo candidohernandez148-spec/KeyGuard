@@ -93,6 +93,8 @@ class Keyboard : InputMethodService() {
     private fun option(key: String) = prefs.getInt(key, 0)
     private var prose = false
     private var numeric = false
+    private var addressKey: String? = null
+    private fun duration(id:String) = layout.getJSONObject("timing").getJSONArray(id).getLong(option(id))
     private var locked = false
     private var shiftAt = -1000L
     private var spaceAt = -1000L
@@ -284,6 +286,7 @@ class Keyboard : InputMethodService() {
         spaceAt = -1000L
         val kind = info.inputType and InputType.TYPE_MASK_CLASS
         numeric = kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE
+        addressKey = Editing.addressKey(info.inputType)
         prose = Editing.allowWords(info.inputType,info.imeOptions)
         if (!prose) floating=false
         calculator = Calculator()
@@ -376,7 +379,7 @@ class Keyboard : InputMethodService() {
                 val tab = KeyLabel(this)
                 tab.text = title
                 tab.gravity = Gravity.CENTER
-                tab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(33).toFloat())
+                tab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(29).toFloat())
                 tab.setTextColor(if (contrast) Color.YELLOW else if (i==settingsPage+1) accentColor else ink)
                 if(i==0) {
                     tab.contentDescription="Volver"
@@ -384,7 +387,7 @@ class Keyboard : InputMethodService() {
                 }
                 if(i==settingsPage+1) tab.setBackgroundColor(panel)
                 tab.setOnClickListener { if(i==0) open(0) else {settingsPage=i-1;render()} }
-                nav.addView(tab,LinearLayout.LayoutParams(0,-1,if(i==0) .48f else 1f))
+                nav.addView(tab,LinearLayout.LayoutParams(0,-1,when(i){0->.42f;3->1.25f;else->1f}))
             }
             buttons(listOf("Herramientas")) { open(2) }
             val group=groups.getJSONArray(settingsPage)
@@ -550,10 +553,27 @@ class Keyboard : InputMethodService() {
                     if (option("vibrate")==1) it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     press(key)
                 }
-                if (key=="⌫") cap.holdToRepeat { erase() }
-                if (key.startsWith("Español")) cap.spaceDrag {
-                    clearBoundary()
-                    sendDownUpKeyEvents(it)
+                cap.delayMs=duration("hold")
+                cap.previewEnabled=prose && !bar && key.length==1 && key[0].isLetterOrDigit() && option("peek")==1
+                if (key=="⌫") {
+                    cap.repeatMs=duration("repeat")
+                    cap.onHold={erase()}
+                }
+                if (key.startsWith("Español")) {
+                    when (option("space")) {
+                        0 -> {
+                            cap.onHold={clearBoundary()}
+                            cap.onSlide={ dx ->
+                                repeat(kotlin.math.abs(dx)) {
+                                    sendDownUpKeyEvents(if(dx<0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+                                }
+                            }
+                        }
+                        1 -> {
+                            cap.repeatMs=110L
+                            cap.onHold={clearBoundary();currentInputConnection?.commitText(" ",1);Unit}
+                        }
+                    }
                 }
                 if (key.length==1 && key[0].isLetter() && prose && !symbols && option("swipe")==1 && Trace.loaded) {
                     letters[cap] = key.lowercase()
@@ -563,11 +583,16 @@ class Keyboard : InputMethodService() {
                         }
                     }
                 }
-                val accent = mapOf("a" to "á","e" to "é","i" to "í","o" to "ó","u" to "ú")[key.lowercase()]
-                if (accent != null) cap.setOnLongClickListener {
-                    press(if (upper) accent.uppercase() else accent)
-                    true
+                val alt = layout.getJSONObject("secondary")
+                val low = key.lowercase()
+                val alternate = option("alternate")==1
+                if (!bar && alt.has(low) && (alternate || low in listOf("a","e","i","o","u"))) {
+                    val value = alt.getString(low)
+                    val output = if (upper && !symbols) value.uppercase() else value
+                    if (alternate) cap.hintKey=output
+                    cap.onHold={press(output)}
                 }
+                if (key=="." && !symbols && addressKey!=null) cap.onHold={press(".com")}
                 line.addView(cap,LinearLayout.LayoutParams(0,-1,weight))
             }
         }
@@ -633,7 +658,13 @@ class Keyboard : InputMethodService() {
             row(if (symbols && n == 3) listOf("$page/2") + keys + "⌫" else keys, n)
         }
         val bottom = layout.getJSONArray("bottom")
-        row((0..5).map { if (it==0 && symbols) "ABC" else bottom.getString(it) },4)
+        row((0..5).map {
+            when {
+                it==0 && symbols -> "ABC"
+                it==2 && !symbols -> addressKey ?: bottom.getString(it)
+                else -> bottom.getString(it)
+            }
+        },4)
 
     }
 

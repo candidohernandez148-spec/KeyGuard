@@ -121,6 +121,39 @@
       "Suaves",
       "Rectas",
       "Redondas"
+    ],
+    [
+      "hold",
+      "Pulsación larga",
+      "420 ms",
+      "280 ms",
+      "600 ms"
+    ],
+    [
+      "repeat",
+      "Velocidad de borrado",
+      "Normal",
+      "Rápida",
+      "Lenta"
+    ],
+    [
+      "space",
+      "Mantener espacio",
+      "Cursor",
+      "Espacios",
+      "Desactivado"
+    ],
+    [
+      "peek",
+      "Vista previa de teclas",
+      "No",
+      "Sí"
+    ],
+    [
+      "alternate",
+      "Caracteres alternativos",
+      "No",
+      "Sí"
     ]
   ],
   "categories": {
@@ -523,6 +556,57 @@
       "correct",
       "swipe",
       "learn"
+    ],
+    [
+      "Gestos",
+      "hold",
+      "repeat",
+      "space",
+      "peek",
+      "alternate"
     ]
-  ]
+  ],
+  "timing": {
+    "hold": [
+      420,
+      280,
+      600
+    ],
+    "repeat": [
+      80,
+      45,
+      140
+    ]
+  },
+  "secondary": {
+    "q": "1",
+    "w": "2",
+    "e": "é",
+    "r": "4",
+    "t": "5",
+    "y": "6",
+    "u": "ú",
+    "i": "í",
+    "o": "ó",
+    "p": "0",
+    "a": "á",
+    "s": "@",
+    "d": "#",
+    "f": "$",
+    "g": "%",
+    "h": "&",
+    "j": "*",
+    "k": "(",
+    "l": ")",
+    "ñ": "~",
+    "z": "-",
+    "x": "+",
+    "c": ":",
+    "v": ";",
+    "b": "!",
+    "n": "?",
+    "m": "/",
+    "?": "¿",
+    "!": "¡"
+  }
 }

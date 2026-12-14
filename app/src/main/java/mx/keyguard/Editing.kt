@@ -22,6 +22,15 @@ internal data class WordWindow(val offset: Int, val left: String, val right: Str
 }
 
 internal object Editing {
+    fun addressKey(type: Int): String? {
+        if ((type and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return null
+        return when (type and InputType.TYPE_MASK_VARIATION) {
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> "@"
+            InputType.TYPE_TEXT_VARIATION_URI -> "/"
+            else -> null
+        }
+    }
+
     fun allowWords(type: Int, options: Int): Boolean {
         if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
         val flags = InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE

@@ -29,6 +29,15 @@ class EditingTest {
         assertNotEquals(WordWindow(2,"ho",""),WordWindow(5,"ho ho",""))
     }
 
+    @Test fun addressRows() {
+        val text = InputType.TYPE_CLASS_TEXT
+        assertEquals("@", Editing.addressKey(text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS))
+        assertEquals("@", Editing.addressKey(text or InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS))
+        assertEquals("/", Editing.addressKey(text or InputType.TYPE_TEXT_VARIATION_URI))
+        assertNull(Editing.addressKey(text or InputType.TYPE_TEXT_VARIATION_PASSWORD))
+        assertNull(Editing.addressKey(InputType.TYPE_CLASS_NUMBER))
+    }
+
     @Test fun punctuation() {
         assertTrue(Editing.canAddPeriod("í ",""))
         assertFalse(Editing.canAddPeriod("! ",""))

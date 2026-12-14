@@ -75,8 +75,15 @@ section.options{min-height:80cqw}
 section.options>button{display:flex;align-items:center;justify-content:space-between;background:var(--panel);width:100%;height:13.45cqw;border-bottom:1px solid var(--rule);padding:0 3.8cqw;font-size:3.7cqw}
 section.options>button span{color:var(--blue);font-size:3.4cqw}
 @media(max-height:480px) and (orientation:landscape){main{max-width:94vh}header,p{display:none}textarea{margin:1cqw;padding:1.5cqw}}
+.settings button{font-size:3.05cqw}
+.settings button:last-child{flex:.8}
+.settings button:nth-child(4){flex:1.26}
+div button[data-alt]:after{content:attr(data-alt);position:absolute;top:11%;right:16%;font-size:2.25cqw;color:var(--muted)}
+div button[data-peek]:active:after{content:attr(data-peek);position:absolute;bottom:98%;left:-15%;top:auto;right:auto;width:130%;font:6.3cqw/12cqw system-ui;background:#2d5480;color:white;border-radius:2cqw;z-index:4}
+div button[data-peek]:active{z-index:3}
+header select{margin-left:auto;color:#bcd9fa;font:3.3cqw system-ui;background:#242930;border:none;border-radius:1.8cqw;padding:2cqw}
 </style>
-<main><header><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M16 2L28 6V15Q28 25 16 30Q4 25 4 15V6Z"/><path d="M9 12h3m2 0h4m2 0h3M9 16h3m2 0h4m2 0h3m-11 4h8"/></svg>KeyGuard <small>ES · MÉXICO</small></header><textarea inputmode=none spellcheck=false aria-label="Prueba de escritura" placeholder="Escribe aquí…"></textarea><p>Mantén pulsada una vocal para acentuarla.</p><aside></aside><section></section></main>
+<main><header><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M16 2L28 6V15Q28 25 16 30Q4 25 4 15V6Z"/><path d="M9 12h3m2 0h4m2 0h3M9 16h3m2 0h4m2 0h3m-11 4h8"/></svg>KeyGuard <select aria-label="Tipo de campo de prueba"><option value="">Texto</option><option value="@">Correo</option><option value="/">Dirección web</option></select></header><textarea inputmode=none spellcheck=false aria-label="Prueba de escritura" placeholder="Escribe aquí…"></textarea><p>Mantén pulsada una vocal para acentuarla.</p><aside></aside><section></section></main>
 <script>
 const layout={
   "letters": [
@@ -201,6 +208,39 @@ const layout={
       "Suaves",
       "Rectas",
       "Redondas"
+    ],
+    [
+      "hold",
+      "Pulsación larga",
+      "420 ms",
+      "280 ms",
+      "600 ms"
+    ],
+    [
+      "repeat",
+      "Velocidad de borrado",
+      "Normal",
+      "Rápida",
+      "Lenta"
+    ],
+    [
+      "space",
+      "Mantener espacio",
+      "Cursor",
+      "Espacios",
+      "Desactivado"
+    ],
+    [
+      "peek",
+      "Vista previa de teclas",
+      "No",
+      "Sí"
+    ],
+    [
+      "alternate",
+      "Caracteres alternativos",
+      "No",
+      "Sí"
     ]
   ],
   "categories": {
@@ -603,14 +643,65 @@ const layout={
       "correct",
       "swipe",
       "learn"
+    ],
+    [
+      "Gestos",
+      "hold",
+      "repeat",
+      "space",
+      "peek",
+      "alternate"
     ]
-  ]
+  ],
+  "timing": {
+    "hold": [
+      420,
+      280,
+      600
+    ],
+    "repeat": [
+      80,
+      45,
+      140
+    ]
+  },
+  "secondary": {
+    "q": "1",
+    "w": "2",
+    "e": "é",
+    "r": "4",
+    "t": "5",
+    "y": "6",
+    "u": "ú",
+    "i": "í",
+    "o": "ó",
+    "p": "0",
+    "a": "á",
+    "s": "@",
+    "d": "#",
+    "f": "$",
+    "g": "%",
+    "h": "&",
+    "j": "*",
+    "k": "(",
+    "l": ")",
+    "ñ": "~",
+    "z": "-",
+    "x": "+",
+    "c": ":",
+    "v": ";",
+    "b": "!",
+    "n": "?",
+    "m": "/",
+    "?": "¿",
+    "!": "¡"
+  }
 };
 const box=document.querySelector('textarea'),board=document.querySelector('section'),hint=document.querySelector('p')
 let upper=true,sym=0,mode=0,locked=false,lastShift=-1000,lastSpace=-1000
 const prefs=Object.fromEntries(layout.options.map(([id])=>[id,0]))
 function sentence(){
- return !prefs.capital && /(^|[.!?] +|\n)$/.test(box.value.slice(0,box.selectionStart))
+ return !field.value && !prefs.capital && /(^|[.!?] +|\n)$/.test(box.value.slice(0,box.selectionStart))
 }
 let showTools=false
 function glyph(b,k){
@@ -637,7 +728,14 @@ function snapshot(){
  return JSON.stringify([at,box.selectionEnd,box.value.slice(Math.max(0,at-80),at+4)])
 }
 function markSpace(now){lastSpace=now;spaceAnchor=snapshot()}
+const field=document.querySelector('select')
+field.onchange=()=>{
+ mode=0;sym=0;locked=false;upper=!field.value;lastSpace=-1000;correction=null
+ hint.textContent=field.value?'Mantén pulsado el punto para insertar .com':'Mantén pulsada una vocal para acentuarla.'
+ draw()
+}
 function wordsAtCursor(){
+ if(field.value)return null
  if(box.selectionStart!==box.selectionEnd)return null
  const right=box.value.slice(box.selectionStart,box.selectionStart+4)
  if(right&&!/[\s.,;:!?)\]}»”]/u.test(right[0]))return null
@@ -689,7 +787,7 @@ function showExtras(){
 }
 let cancelHold=()=>{}
 function wireGestures(b,k){
- if(!['⌫',layout.bottom[3]].includes(k))return
+ if(!['⌫',layout.bottom[3]].includes(k)||(k!== '⌫' && prefs.space===2))return
  let timer,interval,x,held=false
  function stop(){clearTimeout(timer);clearInterval(interval)}
  b.onpointerdown=e=>{
@@ -698,12 +796,15 @@ function wireGestures(b,k){
    held=true
    if(k==='⌫'){
     const erase=()=>{let a=box.selectionStart,z=box.selectionEnd;if(a===z)a=boundary(a,-1);box.setRangeText('',a,z,'end');correction=null;lastSpace=-1000}
-    erase();interval=setInterval(erase,85)
+    erase();interval=setInterval(erase,layout.timing.repeat[prefs.repeat])
+   }else if(prefs.space===1){
+    const add=()=>{box.setRangeText(' ',box.selectionStart,box.selectionEnd,'end');correction=null;lastSpace=-1000}
+    add();interval=setInterval(add,110)
    }
-  },420)
+  },layout.timing.hold[prefs.hold])
  }
  b.onpointermove=e=>{
-  if(held&&k!=='⌫'&&Math.abs(e.clientX-x)>12){move(e.clientX>x?1:-1);x=e.clientX}
+  if(held&&prefs.space===0&&k!=='⌫'&&Math.abs(e.clientX-x)>12){move(e.clientX>x?1:-1);x=e.clientX}
  }
  b.onpointerup=b.onpointercancel=b.onlostpointercapture=stop
  b.onclick=()=>{if(!held)press(k);else draw();held=false}
@@ -844,6 +945,7 @@ if(mode===3){
 }
 let rows=[mode===2||mode===4?layout.shortcuts:layout.toolbar,...layout[['letters','symbols','symbols2'][sym]],layout.bottom.slice()]
 if(sym){rows[4]=[sym+'/2',...rows[4],'⌫'];rows[5][0]='ABC'}
+if(!sym&&field.value)rows[5][2]=field.value
 rows.forEach((row,i)=>{
 if(i===1&&!sym&&prefs.numbers)return
 let d=document.createElement('div');d.className=['tools','digits','','','shift','bottom'][i];board.append(d)
@@ -858,7 +960,13 @@ if(k==='⇧'&&upper&&!sym)b.setAttribute('data-active','true')
 
 let start=0;b.onpointerdown=e=>{start=Date.now();e.preventDefault()}
 b.oncontextmenu=e=>e.preventDefault()
-b.onclick=()=>{let a='aeiou'.indexOf(k.toLowerCase());if(a>=0&&start&&Date.now()-start>400)k=(upper?'ÁÉÍÓÚ':'áéíóú')[a];press(k)}
+const letter=k.toLowerCase()
+let alt=(prefs.alternate||/^[aeiou]$/.test(letter))?layout.secondary[letter]:null
+if(alt&&upper&&!sym)alt=alt.toUpperCase()
+if(alt&&prefs.alternate)b.setAttribute('data-alt',alt)
+if(k==='.'&&field.value&&!sym)alt='.com'
+if(prefs.peek&&!field.value&&/^[a-zñ0-9]$/i.test(k))b.setAttribute('data-peek',k)
+b.onclick=()=>{const long=alt&&start&&Date.now()-start>=layout.timing.hold[prefs.hold];start=0;press(long?alt:k)}
 wireGestures(b,k)
 }
 })}
@@ -897,7 +1005,7 @@ if(k===layout.bottom[3]){
   correction={raw:ctx.raw,result,at:snapshot()}
   markSpace(now);draw();return
  }
- if(doubleSpace&&!prefs.period&&a===z&&(!box.value[a]||/\s/.test(box.value[a]))&&/[\p{L}\p{N}] $/u.test(box.value.slice(0,a))){a--;k='. '}
+ if(!field.value&&doubleSpace&&!prefs.period&&a===z&&(!box.value[a]||/\s/.test(box.value[a]))&&/[\p{L}\p{N}] $/u.test(box.value.slice(0,a))){a--;k='. '}
  else k=' '
 }
 if(k==='↵')k='\n'

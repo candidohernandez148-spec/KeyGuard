@@ -1,4 +1,4 @@
-# KeyGuard 0.3.1 · Experimental
+# KeyGuard 0.4 · Experimental
 
 Teclado Android en español de México para probar en Galaxy A34 5G. Kotlin controla la escritura y las sugerencias. Rust busca sugerencias para errores en teclas vecinas y reconoce trazos con un vocabulario reducido en ARM64. Sin permiso de Internet en el manifiesto.
 
@@ -23,9 +23,15 @@ La barra superior alterna entre tres accesos y hasta tres sugerencias sin mover 
 - ☺ abre 361 emojis en nueve categorías, con ocho columnas, recientes, favoritos y filtros por tema. Mantén pulsado un emoji para añadirlo o quitarlo de favoritos. Los favoritos y recientes duran mientras el servicio permanece en memoria. El dibujo depende de la fuente del dispositivo.
 - En el portapapeles pulsa Pegar actual para pegar directamente, o ＋ para conservar manualmente una tarjeta de texto de hasta 2000 caracteres. Se admiten 12 tarjetas en memoria. Las copias marcadas como sensibles no se guardan. No se muestran tarjetas en campos de contraseña.
 - Pulsa 📌 y luego una tarjeta para fijarla durante 10 minutos o soltarla. Las tarjetas sin fijar duran 60 segundos. Pulsa la papelera y una tarjeta para borrarla de KeyGuard. Esto no modifica el portapapeles de Android. No se captura automáticamente el historial.
-- ⚙ agrupa los ajustes en Diseño, Escritura y Sugerencias. Cada toque cambia el valor de una opción. Las preferencias se conservan en Android. La pestaña Sugerencias permite borrar el vocabulario aprendido o restablecer ajustes por separado.
+- ⚙ agrupa los ajustes en Diseño, Escritura, Sugerencias y Gestos. Cada toque cambia el valor de una opción. Las preferencias se conservan en Android. La pestaña Sugerencias permite borrar el vocabulario aprendido o restablecer ajustes por separado.
 - ⚙ → Herramientas ofrece signos rápidos, selección, flechas, cortar, copiar, pegar, deshacer, rehacer, frases y una calculadora de operaciones sucesivas. También puedes deslizar dos dedos a izquierda o derecha para deshacer o rehacer. Las acciones dependen del editor.
 - Pulsa una sugerencia para aceptarla. Prueba «mañ», «bds» o «buenos » en una nota. El diccionario incluido es inicial. La corrección automática opcional reconoce una lista corta de errores en minúsculas. Prueba «grasias» seguido de espacio y un retroceso inmediato para recuperar la entrada original.
+
+## Gestos y campos especiales
+
+En ⚙ → Gestos cambia el tiempo de pulsación larga (420, 280 o 600 ms), el ritmo de borrado (80, 45 o 140 ms por repetición) y el comportamiento al mantener espacio (cursor, espacios repetidos o desactivado). Puedes mostrar símbolos alternativos en las teclas y activar la vista previa de letras. Las dos opciones están desactivadas de inicio. Los tiempos son ajustes propios de KeyGuard.
+
+En un campo de correo, @ sustituye a la coma. En una dirección web aparece / en esa posición. Mantén pulsado el punto en ambos casos para insertar .com. En el prototipo HTML puedes simular estos tres tipos de campo con el selector superior. En Android la aplicación que recibe el texto indica el tipo de campo.
 
 ## Datos y límites
 
