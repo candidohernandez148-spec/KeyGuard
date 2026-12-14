@@ -14,11 +14,12 @@ import org.json.JSONObject
 class Panels(
     private val root: LinearLayout, private val state: PanelState,
     private val layout: JSONObject, private val px: (Int)->Int,
-    private val ink: Int, private val panel: Int, private val prose: Boolean,
+    private val ink: Int, private val panel: Int, private val contrast: Boolean, private val prose: Boolean,
     private val refresh: ()->Unit, private val close: ()->Unit
 ) {
     private val context = root.context
-    private val blue = Color.parseColor(if (ink == Color.WHITE) "#50A5FF" else "#0057B8")
+    private val blue = if (contrast) Color.YELLOW else Color.parseColor(if (ink == Color.WHITE) "#9BC6FA" else "#205EA6")
+    private val paths = layout.getJSONObject("glyphs")
     private fun notice(message:String) = Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
     private fun bar(height: Int, color: Int = panel): LinearLayout {
         val line = LinearLayout(context)
@@ -28,12 +29,15 @@ class Panels(
     }
     private fun LinearLayout.cell(label:String, size:Int, width:Float=1f, active:Boolean=false,
         description:String=label, click:(()->Unit)?=null): TextView {
-        val item = TextView(context)
+        val item = KeyLabel(context)
         item.text=label
         item.contentDescription=description
+        if(size<55 && paths.has(label)) item.bind(paths,label,px(size))
         item.gravity=Gravity.CENTER
         item.includeFontPadding=false
-        item.setTextColor(if (active) blue else ink)
+        item.setTextColor(if (active || contrast) blue else ink)
+        if (click != null) item.background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x3382B9FA),null,android.graphics.drawable.ColorDrawable(Color.WHITE))
         item.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(size).toFloat())
         if (click!=null) item.setOnClickListener { click() }
         addView(item,LinearLayout.LayoutParams(0,-1,width))
@@ -51,18 +55,17 @@ class Panels(
         val tabs=layout.getJSONArray("tabs")
         val icons=layout.getJSONArray("icons")
         val header=bar(108)
-        header.cell("⌨",47,description="Volver al teclado",click=close)
-        header.cell("⌂",49,description="Inicio") { state.reset();refresh() }
-        header.cell("😀",52,active=state.tab==1,description="Caras") { state.tab=1;state.filter="";refresh() }
-        header.cell("★",49,active=state.tab == -1,description="Favoritos") { state.tab=-1;state.filter="";refresh() }
-        header.cell("⌕",56,active=state.tab == -2,description="Explorar temas") { state.tab=-2;state.filter="";refresh() }
+        header.cell("←",46,description="Volver al teclado",click=close)
+        header.cell("Emojis",40,3.4f).gravity=Gravity.CENTER_VERTICAL
+        header.cell("★",45,active=state.tab == -1,description="Favoritos") { state.tab=-1;state.filter="";refresh() }
+        header.cell("⌕",45,active=state.tab == -2,description="Explorar temas") { state.tab=-2;state.filter="";refresh() }
         header.cell("⌫",45,description="Borrar",click=erase).holdToRepeat(erase)
-        val nav=bar(98,if (ink==Color.WHITE) Color.rgb(25,25,25) else Color.rgb(245,246,249))
+        val nav=bar(98,Color.TRANSPARENT)
         for(i in 0 until tabs.length()) {
             nav.cell(icons.getString(i),43,active=state.tab==i,description=tabs.getString(i)) {
                 state.tab=i;state.filter="";refresh()
             }.apply { if (state.tab==i) background=GradientDrawable().apply {
-                cornerRadius=px(42).toFloat();setStroke(px(4),blue)
+                cornerRadius=px(26).toFloat();setColor(if(contrast) Color.BLACK else panel);setStroke(px(2),blue)
             } }
         }
         val body=body(554)
@@ -111,10 +114,10 @@ class Panels(
         fun now()=SystemClock.elapsedRealtime()
         state.prune(now())
         val header=bar(108)
-        header.cell("‹",68,description="Volver",click=close)
-        header.cell("Portapapeles",39,4.6f).gravity=Gravity.CENTER_VERTICAL
+        header.cell("←",46,description="Volver",click=close)
+        header.cell("Portapapeles",40,3.4f).gravity=Gravity.CENTER_VERTICAL
         if(prose) for ((icon,name) in listOf("＋" to "Guardar","📌" to "Fijar","🗑" to "Borrar")) {
-            header.cell(icon,42,active=state.action==name,description=name) {
+            header.cell(icon,45,active=state.action==name,description=name) {
                 if(name=="Guardar") {
                     if(!save()) notice("No se pudo guardar el texto")
                     state.action=""
@@ -140,7 +143,7 @@ class Panels(
             empty.cell("Pulsa ＋ para guardar texto durante 60 s",34)
             return
         }
-        val colors=listOf("#AB482E","#785699","#027596","#007867","#51545A")
+
         val columns=LinearLayout(context)
         rows.addView(columns,LinearLayout.LayoutParams(-1,-2))
         columns.setPadding(px(8),0,px(8),0)
@@ -151,16 +154,19 @@ class Panels(
         val cards=state.cards.sortedByDescending { it.pinned }
         for ((i,card) in cards.take(if(state.expanded) 12 else 3).withIndex()) {
             val view=TextView(context)
-            view.text=(if(card.pinned) "📌 " else "")+card.text
-            view.setTextColor(Color.parseColor(colors[i%colors.size]))
-            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(if(card.text.length>16) 31 else 45).toFloat())
+            view.text=card.text
+            view.contentDescription=(if(card.pinned) "Fijado, " else "")+card.text
+            view.setTextColor(if(contrast) Color.YELLOW else ink)
+            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(34).toFloat())
             view.background=GradientDrawable().apply {
-                setColor(Color.rgb(243,243,243));cornerRadius=px(28).toFloat()
+                setColor(if(contrast) Color.BLACK else panel)
+                cornerRadius=px(22).toFloat()
+                if (card.pinned || contrast) setStroke(px(if(card.pinned) 5 else 2),blue)
             }
             view.setPadding(px(21),px(15),px(21),px(15))
-            view.maxLines=10
+            view.maxLines=5
             view.ellipsize=android.text.TextUtils.TruncateAt.END
-            view.minHeight=px(265)
+            view.height=px(244)
             view.setOnClickListener {
                 if (card.expires<=now() || card !in state.cards) { refresh();return@setOnClickListener }
                 when(state.action) {

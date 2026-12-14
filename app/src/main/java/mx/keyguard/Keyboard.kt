@@ -106,6 +106,7 @@ class Keyboard : InputMethodService() {
     private var calculator = Calculator()
     private var correction: Pair<String,String>? = null
     private val panels = PanelState()
+    private var showTools = false
     private var settingsPage = 0
     private val expireClip = Runnable {
         panels.prune(SystemClock.elapsedRealtime())
@@ -223,6 +224,7 @@ class Keyboard : InputMethodService() {
         super.onStartInputView(info, restarting)
         correction=null
         panels.reset()
+        showTools=false
         settingsPage=0
         page = 0
         tools = 0
@@ -267,9 +269,11 @@ class Keyboard : InputMethodService() {
         val height = listOf(1f,0.88f,1.1f)[option("height")]
         val gapSize = listOf(7,4,10)[option("gap")]
         val light = option("theme") == 1
+        val glyphs = layout.getJSONObject("glyphs")
+        val accentColor = Color.parseColor(if (light) "#205EA6" else "#9BC6FA")
         val ink = if (light) Color.BLACK else Color.WHITE
-        val surface = Color.parseColor(if (light) "#E3E6EB" else "#0B0B0B")
-        val panel = Color.parseColor(if (light) "#CFD5DE" else "#262626")
+        val surface = Color.parseColor(if (light) "#E7EBF1" else "#14171C")
+        val panel = Color.parseColor(if (light) "#F8FAFD" else "#242930")
         root.setBackgroundColor(surface)
         val hand = if (floating) 0 else option("hand")
         val inset = (padWidth * 0.18f).roundToInt()
@@ -281,20 +285,35 @@ class Keyboard : InputMethodService() {
             val line = LinearLayout(this)
             root.addView(line, LinearLayout.LayoutParams(-1,px(117)))
             for (key in keys) {
-                val item = TextView(this)
+                val item = KeyLabel(this)
+                item.includeFontPadding = false
+                item.maxLines = 2
+                item.ellipsize = android.text.TextUtils.TruncateAt.END
+                item.setPadding(px(8),0,px(8),0)
                 item.gravity = Gravity.CENTER
                 item.text = key
+                item.contentDescription = when (key) {
+                    "◀" -> "Izquierda"
+                    "▶" -> "Derecha"
+                    "▲" -> "Arriba"
+                    "▼" -> "Abajo"
+                    "←" -> "Volver"
+                    else -> key
+                }
+                item.bind(glyphs,key,px(45))
                 item.setTextColor(if (contrast) Color.YELLOW else ink)
                 item.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(when {
-                    key.length>24 -> 28
-                    key.length>8 -> 33
-                    else -> 40
+                    key.length>14 -> 30
+                    key.length>2 -> 33
+                    else -> 41
                 }).toFloat())
                 item.background = GradientDrawable().apply {
                     cornerRadius = px(14).toFloat()
                     setColor(if (contrast) Color.BLACK else panel)
                     if (contrast) setStroke(px(3), Color.YELLOW)
                 }
+                item.background = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x3382B9FA),item.background,null)
                 item.setOnClickListener { action(key) }
                 line.addView(item,LinearLayout.LayoutParams(0,-1,1f).apply { setMargins(px(6),px(5),px(6),px(5)) })
             }
@@ -303,29 +322,57 @@ class Keyboard : InputMethodService() {
         fun insert(text: String) { currentInputConnection?.commitText(text,1); upper = locked; open(0) }
         if (tools == 3) {
             val options = layout.getJSONArray("options")
-            val pages = (options.length()+4)/5
-            buttons(listOf("←   KeyGuard","Ajustes ${settingsPage+1}/$pages  ›")) {
-                if (it.startsWith("←")) open(0)
-                else { settingsPage=(settingsPage+1)%pages; render() }
+            val groups = layout.getJSONArray("sections")
+            val names = List(groups.length()) { groups.getJSONArray(it).getString(0) }
+            val nav = LinearLayout(this)
+            root.addView(nav,LinearLayout.LayoutParams(-1,px(110)))
+            for ((i,title) in (listOf("←")+names).withIndex()) {
+                val tab = KeyLabel(this)
+                tab.text = title
+                tab.gravity = Gravity.CENTER
+                tab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(33).toFloat())
+                tab.setTextColor(if (contrast) Color.YELLOW else if (i==settingsPage+1) accentColor else ink)
+                if(i==0) {
+                    tab.contentDescription="Volver"
+                    tab.bind(glyphs,title,px(45))
+                }
+                if(i==settingsPage+1) tab.setBackgroundColor(panel)
+                tab.setOnClickListener { if(i==0) open(0) else {settingsPage=i-1;render()} }
+                nav.addView(tab,LinearLayout.LayoutParams(0,-1,if(i==0) .48f else 1f))
             }
-            for (i in settingsPage*5 until min(options.length(), settingsPage*5+5)) {
-                val spec = options.getJSONArray(i)
-                val id = spec.getString(0)
-                val index = option(id)
-                buttons(listOf(spec.getString(1)+"  ·  "+spec.getString(2+index))) {
-                    val next = (index+1)%(spec.length()-2)
-                    if (id == "swipe" && next == 1 && !Trace.loaded) {
+            val group=groups.getJSONArray(settingsPage)
+            for (i in 1 until group.length()) {
+                val id=group.getString(i)
+                val spec=(0 until options.length()).map { options.getJSONArray(it) }.first { it.getString(0)==id }
+                val index=option(id)
+                val line=LinearLayout(this)
+                line.setPadding(px(36),0,px(36),0)
+                line.background=android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x3382B9FA),android.graphics.drawable.ColorDrawable(panel),null)
+                root.addView(line,LinearLayout.LayoutParams(-1,px(125)).apply { bottomMargin=px(2) })
+                for (value in listOf(false,true)) {
+                    val label=TextView(this)
+                    label.text=spec.getString(if(value) index+2 else 1)
+                    label.setTextColor(if(contrast) Color.YELLOW else if(value) accentColor else ink)
+                    label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(if(value) 32 else 35).toFloat())
+                    label.gravity=Gravity.CENTER_VERTICAL or (if(value) Gravity.END else Gravity.START)
+                    line.addView(label,LinearLayout.LayoutParams(0,-1,if(value) 1f else 2.2f))
+                }
+                line.contentDescription=spec.getString(1)+", "+spec.getString(index+2)
+                line.setOnClickListener {
+                    val next=(index+1)%(spec.length()-2)
+                    if (id=="swipe" && next==1 && !Trace.loaded) {
                         android.widget.Toast.makeText(this,"Esta compilación no incluye el motor de trazos",android.widget.Toast.LENGTH_SHORT).show()
                     } else {
                         prefs.edit().putInt(id,next).apply()
-                        if (id == "capital" && !locked) upper=shouldCapitalize()
-                        if (id == "learn") words.loadPersonal(next == 1)
+                        if(id=="capital" && !locked) upper=shouldCapitalize()
+                        if(id=="learn") words.loadPersonal(next==1)
                         render()
                     }
                 }
             }
-            if (settingsPage==pages-1) {
-                buttons(listOf("Borrar palabras","Restablecer ajustes")) { open(if(it.startsWith("Borrar")) 8 else 9) }
+            if (settingsPage==2) buttons(listOf("Borrar palabras","Restablecer ajustes")) {
+                open(if(it.startsWith("Borrar")) 8 else 9)
             }
             return
         }
@@ -340,7 +387,7 @@ class Keyboard : InputMethodService() {
             return
         }
         if (tools == 1 || tools == 6) {
-            val view = Panels(root, panels, layout, ::px, ink, panel, prose, ::render) { open(0) }
+            val view = Panels(root, panels, layout, ::px, ink, panel, contrast, prose, ::render) { open(0) }
             if (tools == 1) view.emojis({ currentInputConnection?.commitText(it,1) }, ::erase)
             else {
                 view.clips(::saveClipboard, { press("▤"); open(0) }, ::insert)
@@ -393,10 +440,10 @@ class Keyboard : InputMethodService() {
         fun row(keys: List<String>, n: Int) {
             val bar = n == -1
             val line = LinearLayout(this)
-            if (bar) line.setBackgroundColor(panel)
-            val margin = if (bar) 44 else 13
+            if (bar) line.setBackgroundColor(surface)
+            val margin = 12
             line.setPadding(px(margin),0,px(margin),0)
-            root.addView(line, LinearLayout.LayoutParams(-1, px(if (bar) 108 else ((if(n==0) 114 else 131)*height).roundToInt())))
+            root.addView(line, LinearLayout.LayoutParams(-1, px(if (bar) 116 else ((if(n==0) 110 else 129)*height).roundToInt())))
             keys.forEachIndexed { i, key ->
                 val special = key in listOf("⇧","⌫","↵","!#1","ABC","◎","1/2","2/2")
                 val weight = if (numeric) 1f else when (n) {
@@ -404,36 +451,55 @@ class Keyboard : InputMethodService() {
                     4 -> listOf(1.38f,1f,1f,4.12f,1f,1.5f)[i]
                     else -> 1f
                 }
-                val cap = TextView(this)
-                cap.text = when {
-                    key == "▤" -> "📋"
-                    key == "⇧" && locked -> "⇪"
-                    else -> key
-                }
-                if (bar) cap.contentDescription = when (key) {
-                    "☺" -> "Emojis"
-                    "▤" -> "Pegar del portapapeles"
-                    "⚙" -> "Configuración de KeyGuard"
-                    "•••" -> "Más opciones"
-                    "←" -> "Volver"
-                    else -> key
-                }
+                val cap = KeyLabel(this)
+                val legend = if (key=="⇧" && locked) "⇪" else key
+                cap.text = legend
                 cap.gravity = Gravity.CENTER
-                cap.setTextColor(if (key=="⇧" && upper && !symbols) Color.rgb(79,148,235) else if(contrast) Color.YELLOW else ink)
-                cap.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
-                    px(if (key.length>4) 30 else if (key.length>=3) 38 else if (bar) 43 else 51).toFloat())
-                cap.background = GradientDrawable().apply {
-                    cornerRadius = px(if (bar) 44 else listOf(13,3,30)[option("shape")]).toFloat()
-                    if (contrast) setStroke(px(2),Color.YELLOW)
-                    setColor(Color.parseColor(when {
-                        key == "•••" -> "#00000000"
-                        light && (bar || special) -> "#BFC8D4"
-                        light -> "#FFFFFF"
-                        bar -> "#404040"
-                        special -> "#181818"
-                        else -> "#2D2D2D"
-                    }))
+                cap.includeFontPadding = false
+                cap.setSingleLine(true)
+                cap.contentDescription = when (key) {
+                    "☺" -> "Emojis"
+                    "▤" -> "Portapapeles"
+                    "⚙" -> "Ajustes"
+                    "•••" -> "Herramientas"
+                    "⇧" -> if(locked) "Mayúsculas bloqueadas" else "Mayúsculas"
+                    "⌫" -> "Borrar"
+                    "↵" -> "Intro"
+                    "◎" -> "Cambiar teclado"
+                    else -> key
                 }
+                cap.bind(glyphs,legend,px(if(bar) 49 else 46))
+                cap.setTextColor(when {
+                    contrast -> Color.YELLOW
+                    key=="↵" -> Color.parseColor(if(light) "#FFFFFF" else "#102945")
+                    key=="⇧" && upper && !symbols -> accentColor
+                    key.startsWith("Español") -> if(light) Color.DKGRAY else Color.parseColor("#D1D7E2")
+                    else -> ink
+                })
+                cap.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(when {
+                    key.length>4 -> 30
+                    key.length>=3 -> 36
+                    n==0 -> 42
+                    else -> 49
+                }).toFloat())
+                val face = GradientDrawable().apply {
+                    cornerRadius = px(if(bar) 28 else listOf(16,4,30)[option("shape")]).toFloat()
+                    if (contrast) setStroke(px(2),Color.YELLOW)
+                    setColor(when {
+                        contrast -> Color.BLACK
+                        bar -> Color.TRANSPARENT
+                        key=="↵" -> accentColor
+                        special -> if(light) Color.parseColor("#D0D9E6") else panel
+                        else -> if(light) Color.WHITE else Color.parseColor("#333840")
+                    })
+                }
+                val gap = px(if(bar) 0 else gapSize)
+                val vgap = px(if(bar) 0 else 10)
+                val insetFace=android.graphics.drawable.InsetDrawable(face,gap,vgap,gap,vgap)
+                cap.background=android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x4482B9FA),insetFace,
+                    android.graphics.drawable.ColorDrawable(Color.WHITE))
+                cap.setPadding(0,0,0,0)
                 cap.setOnClickListener {
                     if (option("vibrate")==1) it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     press(key)
@@ -457,31 +523,41 @@ class Keyboard : InputMethodService() {
                     press(if (upper) accent.uppercase() else accent)
                     true
                 }
-                if (bar && i > 0) {
-                    line.addView(android.widget.Space(this), LinearLayout.LayoutParams(0, 1, 1f))
-                }
-                val gap = px(if (bar) 0 else gapSize)
-                val params = if (bar) LinearLayout.LayoutParams(px(79),px(79))
-                    else LinearLayout.LayoutParams(0,-1,weight)
-                line.addView(cap, params.apply {
-                    setMargins(gap,px(if (n==0) 20 else 14),gap,px(if (n==0) 10 else 15))
-                })
+                line.addView(cap,LinearLayout.LayoutParams(0,-1,weight))
             }
         }
         val toolbar = layout.getJSONArray("toolbar")
-        row(List(toolbar.length()) { toolbar.getString(it) }, -1)
-        if (prose && !symbols && option("suggest")==0) {
-            val (raw,previous) = contextWords()
-            val choices = words.choices(raw,previous)
-            if (choices.isNotEmpty()) buttons(choices) { candidate ->
-                val word = if (raw.firstOrNull()?.isUpperCase()==true || upper)
-                    candidate.replaceFirstChar { it.uppercase() } else candidate
-                if (contextWords() == (raw to previous) && replaceTail(raw,word+" ")) {
-                    upper=locked
-                    correction=null
-                    spaceAt = -1000L
+        val (raw,previous) = if (prose && !symbols && option("suggest")==0 && !showTools)
+            contextWords() else "" to ""
+        val choices = if(raw.isNotEmpty() || previous.isNotEmpty()) words.choices(raw,previous) else emptyList()
+        if (choices.isEmpty()) row(List(toolbar.length()) { toolbar.getString(it) }, -1)
+        else {
+            val strip=LinearLayout(this)
+            root.addView(strip,LinearLayout.LayoutParams(-1,px(116)))
+            val expand=KeyLabel(this)
+            expand.bind(glyphs,"•••",px(44))
+            expand.setTextColor(if(contrast) Color.YELLOW else accentColor)
+            expand.contentDescription="Mostrar herramientas"
+            expand.setOnClickListener { showTools=true;render() }
+            strip.addView(expand,LinearLayout.LayoutParams(px(108),-1))
+            for ((index,candidate) in choices.withIndex()) {
+                val item=TextView(this)
+                item.text=candidate
+                item.setSingleLine(true)
+                item.ellipsize=android.text.TextUtils.TruncateAt.END
+                item.gravity=Gravity.CENTER
+                item.setPadding(px(9),0,px(9),0)
+                item.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(35).toFloat())
+                item.setTextColor(if(contrast) Color.YELLOW else if(index==0) accentColor else ink)
+                item.setOnClickListener {
+                    val word = if (raw.firstOrNull()?.isUpperCase()==true || upper)
+                        candidate.replaceFirstChar { it.uppercase() } else candidate
+                    if (contextWords()==(raw to previous) && replaceTail(raw,word+" ")) {
+                        upper=locked; correction=null; spaceAt=-1000L
+                    }
+                    render()
                 }
-                render()
+                strip.addView(item,LinearLayout.LayoutParams(0,-1,1f))
             }
         }
         if (numeric) {
@@ -518,6 +594,7 @@ class Keyboard : InputMethodService() {
 
     private fun press(key: String) {
         val editor = currentInputConnection ?: return
+        if (key !in listOf("☺","▤","⚙","•••","←")) showTools=false
         if (key != "⌫") correction = null
         val now = SystemClock.uptimeMillis()
         val isSpace = key.startsWith("Español")

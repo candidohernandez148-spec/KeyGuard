@@ -1,6 +1,14 @@
-# KeyGuard 0.2 · Experimental
+# KeyGuard 0.3 · Experimental
 
 Teclado Android en español de México para probar en Galaxy A34 5G. Kotlin controla la escritura y las sugerencias. Rust busca sugerencias para errores en teclas vecinas y reconoce trazos con un vocabulario reducido en ARM64. Sin permiso de Internet en el manifiesto.
+
+## Diseño
+
+![Esquema del teclado oscuro de KeyGuard](docs/teclado.svg)
+
+La ilustración representa las proporciones del diseño vertical. El aspecto final depende de la pantalla y de la tipografía del teléfono.
+
+La barra superior alterna entre cuatro herramientas y hasta tres sugerencias sin mover la fila de letras. Durante la escritura, pulsa ••• para recuperar los accesos a emojis, portapapeles, ajustes y herramientas. El borde azul identifica una tarjeta fijada. Las teclas de control y las categorías usan los mismos trazos en Android y en la vista previa. Las separaciones internas de las teclas conservan área táctil en Android.
 
 ## Prueba
 
@@ -15,7 +23,7 @@ Teclado Android en español de México para probar en Galaxy A34 5G. Kotlin cont
 - ☺ abre 361 emojis en nueve categorías, con ocho columnas, recientes, favoritos y filtros por tema. Mantén pulsado un emoji para añadirlo o quitarlo de favoritos. Los favoritos y recientes duran mientras el servicio permanece en memoria. El dibujo depende de la fuente del dispositivo.
 - En el portapapeles pulsa Pegar actual para pegar directamente, o ＋ para conservar manualmente una tarjeta de texto de hasta 2000 caracteres. Se admiten 12 tarjetas en memoria. Las copias marcadas como sensibles no se guardan. No se muestran tarjetas en campos de contraseña.
 - Pulsa 📌 y luego una tarjeta para fijarla durante 10 minutos o soltarla. Las tarjetas sin fijar duran 60 segundos. Pulsa la papelera y una tarjeta para borrarla de KeyGuard. Esto no modifica el portapapeles de Android. No se captura automáticamente el historial.
-- ⚙ abre ajustes por páginas. Cada toque cambia el valor de una opción. Las preferencias se conservan en Android. La última página permite borrar el vocabulario aprendido o restablecer ajustes por separado.
+- ⚙ agrupa los ajustes en Diseño, Escritura y Sugerencias. Cada toque cambia el valor de una opción. Las preferencias se conservan en Android. La pestaña Sugerencias permite borrar el vocabulario aprendido o restablecer ajustes por separado.
 - ••• ofrece signos rápidos, selección, flechas, cortar, copiar, pegar, deshacer, rehacer, frases y una calculadora de operaciones sucesivas. También puedes deslizar dos dedos a izquierda o derecha para deshacer o rehacer. Las acciones dependen del editor.
 - Pulsa una sugerencia para aceptarla. Prueba «mañ», «bds» o «buenos » en una nota. El diccionario incluido es inicial. La corrección automática opcional reconoce una lista corta de errores en minúsculas. Prueba «grasias» seguido de espacio y un retroceso inmediato para recuperar la entrada original.
 
@@ -32,3 +40,10 @@ Ejecuta node tests/preview.cjs desde la raíz. La prueba usa elementos simulados
 Para Android sin trazos usa Gradle 8.9, JDK 17, SDK 35 y gradle :app:testDebugUnitTest :app:assembleDebug. El flujo .github/workflows/android.yml añade cargo test en engine, compila libkeyguard.so con el NDK para ARM64 y verifica su presencia dentro del APK. Para reproducir esa variante sigue los pasos de ese flujo.
 
 Antes de distribuir, comprobar los gestos y las selecciones en notas, chat, navegador, teléfono y campos de prueba privados. Verificar en el dispositivo que se detenga el borrado al soltar, que teclado y ajustes se adapten a la rotación y que las preferencias persistan tras reiniciar.
+
+
+## Referencias de interacción
+
+- [Gboard y las sugerencias sobre las teclas](https://support.google.com/gboard/answer/7068415)
+- [Microsoft SwiftKey y la selección entre tres palabras](https://support.microsoft.com/en-us/swiftkey-keyboard/how-does-the-microsoft-swiftkey-prediction-bar-work)
+- [HeliBoard y la visibilidad de la barra de herramientas](https://github.com/HeliBorg/HeliBoard/wiki/5.-Toolbar)
