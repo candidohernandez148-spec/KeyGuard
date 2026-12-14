@@ -5,6 +5,10 @@ plugins {
 android {
     namespace = "mx.keyguard"
     compileSdk = 35
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
     defaultConfig {
         applicationId = "mx.keyguard"
         minSdk = 28
@@ -15,3 +19,5 @@ android {
 }
 
 dependencies { testImplementation("junit:junit:4.13.2") }
+
+kotlin { jvmToolchain(17) }
