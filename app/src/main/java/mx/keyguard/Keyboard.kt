@@ -386,6 +386,7 @@ class Keyboard : InputMethodService() {
                 tab.setOnClickListener { if(i==0) open(0) else {settingsPage=i-1;render()} }
                 nav.addView(tab,LinearLayout.LayoutParams(0,-1,if(i==0) .48f else 1f))
             }
+            buttons(listOf("Herramientas")) { open(2) }
             val group=groups.getJSONArray(settingsPage)
             for (i in 1 until group.length()) {
                 val id=group.getString(i)
@@ -507,7 +508,6 @@ class Keyboard : InputMethodService() {
                     "☺" -> "Emojis"
                     "▤" -> "Portapapeles"
                     "⚙" -> "Ajustes"
-                    "•••" -> "Herramientas"
                     "⇧" -> if(locked) "Mayúsculas bloqueadas" else "Mayúsculas"
                     "⌫" -> "Borrar"
                     "↵" -> "Intro"
@@ -581,7 +581,7 @@ class Keyboard : InputMethodService() {
             val strip=LinearLayout(this)
             root.addView(strip,LinearLayout.LayoutParams(-1,px(116)))
             val expand=KeyLabel(this)
-            expand.bind(glyphs,"•••",px(44))
+            expand.bind(glyphs,"←",px(44))
             expand.setTextColor(if(contrast) Color.YELLOW else accentColor)
             expand.contentDescription="Mostrar herramientas"
             expand.setOnClickListener { showTools=true;render() }
@@ -639,7 +639,7 @@ class Keyboard : InputMethodService() {
 
     private fun press(key: String) {
         val editor = currentInputConnection ?: return
-        if (key !in listOf("☺","▤","⚙","•••","←")) showTools=false
+        if (key !in listOf("☺","▤","⚙","←")) showTools=false
         val spaceStart = cursor
         val now = SystemClock.uptimeMillis()
         val isSpace = key.startsWith("Español")
@@ -650,7 +650,6 @@ class Keyboard : InputMethodService() {
         when (key) {
             "☺" -> tools = 1
             "⚙" -> tools = 3
-            "•••" -> tools = 2
             "←" -> tools = 0
             "▤" -> if (tools!=6) { panels.action=""; tools=6 } else getSystemService(ClipboardManager::class.java)?.primaryClip?.let {
                 if (it.itemCount > 0) it.getItemAt(0).text?.let { text -> editor.commitText(text,1) }

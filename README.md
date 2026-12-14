@@ -8,7 +8,7 @@ Teclado Android en español de México para probar en Galaxy A34 5G. Kotlin cont
 
 La ilustración representa las proporciones del diseño vertical. El aspecto final depende de la pantalla y de la tipografía del teléfono.
 
-La barra superior alterna entre cuatro herramientas y hasta tres sugerencias sin mover la fila de letras. Durante la escritura, pulsa ••• para recuperar los accesos a emojis, portapapeles, ajustes y herramientas. El borde azul identifica una tarjeta fijada. Las teclas de control y las categorías usan los mismos trazos en Android y en la vista previa. Las separaciones internas de las teclas conservan área táctil en Android.
+La barra superior alterna entre tres accesos y hasta tres sugerencias sin mover la fila de letras. Durante la escritura, pulsa ← para recuperar los accesos a emojis, portapapeles y ajustes. El borde azul identifica una tarjeta fijada. Las teclas de control y las categorías usan los mismos trazos en Android y en la vista previa. Las separaciones internas de las teclas conservan área táctil en Android.
 
 ## Prueba
 
@@ -24,14 +24,14 @@ La barra superior alterna entre cuatro herramientas y hasta tres sugerencias sin
 - En el portapapeles pulsa Pegar actual para pegar directamente, o ＋ para conservar manualmente una tarjeta de texto de hasta 2000 caracteres. Se admiten 12 tarjetas en memoria. Las copias marcadas como sensibles no se guardan. No se muestran tarjetas en campos de contraseña.
 - Pulsa 📌 y luego una tarjeta para fijarla durante 10 minutos o soltarla. Las tarjetas sin fijar duran 60 segundos. Pulsa la papelera y una tarjeta para borrarla de KeyGuard. Esto no modifica el portapapeles de Android. No se captura automáticamente el historial.
 - ⚙ agrupa los ajustes en Diseño, Escritura y Sugerencias. Cada toque cambia el valor de una opción. Las preferencias se conservan en Android. La pestaña Sugerencias permite borrar el vocabulario aprendido o restablecer ajustes por separado.
-- ••• ofrece signos rápidos, selección, flechas, cortar, copiar, pegar, deshacer, rehacer, frases y una calculadora de operaciones sucesivas. También puedes deslizar dos dedos a izquierda o derecha para deshacer o rehacer. Las acciones dependen del editor.
+- ⚙ → Herramientas ofrece signos rápidos, selección, flechas, cortar, copiar, pegar, deshacer, rehacer, frases y una calculadora de operaciones sucesivas. También puedes deslizar dos dedos a izquierda o derecha para deshacer o rehacer. Las acciones dependen del editor.
 - Pulsa una sugerencia para aceptarla. Prueba «mañ», «bds» o «buenos » en una nota. El diccionario incluido es inicial. La corrección automática opcional reconoce una lista corta de errores en minúsculas. Prueba «grasias» seguido de espacio y un retroceso inmediato para recuperar la entrada original.
 
 ## Datos y límites
 
 Las sugerencias usan el contexto inmediato de campos de escritura ordinarios. Aprendizaje, reemplazos automáticos, vibración y gestos de escritura están desactivados inicialmente. Si activas el aprendizaje, se almacenan localmente hasta 500 palabras con sus frecuencias al pulsar espacio en campos de prosa admitidos. Evita escribir datos sensibles en campos normales. Desactivar el aprendizaje conserva el diccionario hasta borrarlo explícitamente. No se aprende en campos identificados como contraseñas, correo, URL, números o sin personalización.
 
-El reconocimiento experimental compara el recorrido por teclas con las palabras incluidas. Puede no encontrar una palabra o elegir una incorrecta. No hay un modelo neuronal, un historial permanente del portapapeles ni servicios de voz. El teclado de una mano ajusta el ancho. En ••• pulsa Flotante y arrastra el tirador dentro del área del teclado. Toca el tirador para anclarlo. Esta función es experimental. La vista previa web no accede a un historial del sistema.
+El reconocimiento experimental compara el recorrido por teclas con las palabras incluidas. Puede no encontrar una palabra o elegir una incorrecta. No hay un modelo neuronal, un historial permanente del portapapeles ni servicios de voz. El teclado de una mano ajusta el ancho. En ⚙ → Herramientas pulsa Flotante y arrastra el tirador dentro del área del teclado. Toca el tirador para anclarlo. Esta función es experimental. La vista previa web no accede a un historial del sistema.
 
 ## Desarrollo
 

@@ -31,7 +31,7 @@ class KeyLabel(context: Context) : TextView(context) {
         }
         text = ""
         side = size.toFloat()
-        pen.strokeWidth = if (key == "•••") 3f else 1.8f
+        pen.strokeWidth = 1.8f
     }
     override fun onDraw(canvas: Canvas) {
         val icon = glyph ?: return super.onDraw(canvas)
