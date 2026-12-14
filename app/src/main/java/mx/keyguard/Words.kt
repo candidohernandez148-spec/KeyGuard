@@ -7,10 +7,10 @@ import org.json.JSONObject
 
 object Trace {
     val loaded = runCatching { System.loadLibrary("keyguard") }.isSuccess
-    private external fun matchWord(trace: String, words: String): Int
-    fun decode(trace: String, words: List<String>): String? {
+    private external fun matchWord(trace: String, words: String, typing: Boolean): Int
+    fun decode(trace: String, words: List<String>, typing: Boolean = false): String? {
         if (!loaded) return null
-        val index = matchWord(trace, words.joinToString("\n").lowercase())
+        val index = matchWord(trace, words.joinToString("\n").lowercase(), typing)
         return words.getOrNull(index)
     }
 }
@@ -57,6 +57,8 @@ class Words(context: Context, private val data: JSONObject) :
             if (word.startsWith(prefix,true) && word != raw) results.add(word)
             if (results.size >= 3) break
         }
+        if (results.size < 3 && prefix.length >= 4 && prefix !in personal)
+            Trace.decode(prefix,base,true)?.let { results.add(it) }
         return results.take(3)
     }
 }

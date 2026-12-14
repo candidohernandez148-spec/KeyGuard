@@ -10,23 +10,29 @@ import kotlin.math.abs
 
 class Pad(context: Context) : LinearLayout(context) {
     var onHistory: ((Boolean) -> Unit)? = null
-    private var start: Float? = null
+    private var starts: Pair<Float,Float>? = null
+    private var consumed = false
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) start = null
-        if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && e.pointerCount == 2 && onHistory != null) {
-            start = (e.getX(0) + e.getX(1)) / 2
-            val cancel = MotionEvent.obtain(e)
-            cancel.action = MotionEvent.ACTION_CANCEL
-            super.dispatchTouchEvent(cancel)
-            cancel.recycle()
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            starts = null
+            consumed = false
         }
-        val x = start
-        if (x != null) {
-            if (e.actionMasked == MotionEvent.ACTION_POINTER_UP && e.pointerCount == 2) {
-                val dx = (e.getX(0)+e.getX(1))/2-x
-                if (abs(dx)>width*0.16f) onHistory?.invoke(dx>0)
+        if (consumed) return true
+        if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && e.pointerCount == 2 && onHistory != null)
+            starts = e.getX(0) to e.getX(1)
+        val start = starts
+        if (start != null && e.actionMasked == MotionEvent.ACTION_MOVE && e.pointerCount == 2) {
+            val dx = e.getX(0)-start.first
+            val dx2 = e.getX(1)-start.second
+            if (dx*dx2 > 0 && minOf(abs(dx),abs(dx2))>width*.16f) {
+                val cancel = MotionEvent.obtain(e)
+                cancel.action = MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+                consumed = true
+                onHistory?.invoke(dx>0)
+                return true
             }
-            return true
         }
         return super.dispatchTouchEvent(e)
     }

@@ -1,6 +1,6 @@
 # KeyGuard 0.2 · Experimental
 
-Teclado Android en español de México para probar en Galaxy A34 5G. Kotlin controla la escritura y las sugerencias. Rust reconoce trazos con un vocabulario reducido en ARM64. Sin permiso de Internet en el manifiesto.
+Teclado Android en español de México para probar en Galaxy A34 5G. Kotlin controla la escritura y las sugerencias. Rust busca sugerencias para errores en teclas vecinas y reconoce trazos con un vocabulario reducido en ARM64. Sin permiso de Internet en el manifiesto.
 
 ## Prueba
 
@@ -21,7 +21,7 @@ Teclado Android en español de México para probar en Galaxy A34 5G. Kotlin cont
 
 Las sugerencias usan el contexto inmediato de campos de escritura ordinarios. Aprendizaje, reemplazos automáticos, vibración y gestos de escritura están desactivados inicialmente. Si activas el aprendizaje, se almacenan localmente hasta 500 palabras con sus frecuencias al pulsar espacio en campos de prosa admitidos. Evita escribir datos sensibles en campos normales. Desactivar el aprendizaje conserva el diccionario hasta borrarlo explícitamente. No se aprende en campos identificados como contraseñas, correo, URL, números o sin personalización.
 
-El reconocimiento experimental compara el recorrido por teclas con las palabras incluidas. Puede no encontrar una palabra o elegir una incorrecta. No hay un modelo neuronal, un historial permanente del portapapeles ni servicios de voz. El teclado de una mano ajusta el ancho. La vista previa web no accede a un historial del sistema.
+El reconocimiento experimental compara el recorrido por teclas con las palabras incluidas. Puede no encontrar una palabra o elegir una incorrecta. No hay un modelo neuronal, un historial permanente del portapapeles ni servicios de voz. El teclado de una mano ajusta el ancho. En ••• pulsa Flotante y arrastra el tirador dentro del área del teclado. Toca el tirador para anclarlo. Esta función es experimental. La vista previa web no accede a un historial del sistema.
 
 ## Desarrollo
 

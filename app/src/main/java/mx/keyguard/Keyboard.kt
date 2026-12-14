@@ -22,7 +22,72 @@ class Keyboard : InputMethodService() {
     private val layout by lazy {
         JSONObject(assets.open("layout.json").bufferedReader().use { it.readText() })
     }
-    private var board: LinearLayout? = null
+    private var board: Pad? = null
+    private var frame: android.widget.FrameLayout? = null
+    private var floating = false
+    private var relativeX = .5f
+    private var relativeY = .85f
+
+    private fun positionPad() {
+        val host = frame ?: return
+        val pad = board ?: return
+        pad.translationX = if (floating) (host.width-pad.width).coerceAtLeast(0)*relativeX else 0f
+        pad.translationY = if (floating) (host.height-pad.height).coerceAtLeast(0)*relativeY else 0f
+
+    }
+
+    override fun onComputeInsets(outInsets: InputMethodService.Insets) {
+        super.onComputeInsets(outInsets)
+        val pad = board ?: return
+        val host = frame ?: return
+        if (!floating || !pad.isShown) return
+        val pos = IntArray(2)
+        host.getLocationInWindow(pos)
+        outInsets.contentTopInsets = pos[1]+host.height
+        outInsets.visibleTopInsets = outInsets.contentTopInsets
+        pad.getLocationInWindow(pos)
+        outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(pos[0],pos[1],pos[0]+pad.width,pos[1]+pad.height)
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun addHandle(pad: Pad, ink: Int) {
+        val handle = TextView(this)
+        handle.gravity = Gravity.CENTER
+        handle.setTextColor(ink)
+        handle.text = "⠿    Mover    ·    Toca para anclar"
+        handle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(34).toFloat())
+        handle.setOnClickListener { floating=false; render() }
+        var x=0f
+        var y=0f
+        var startX=0f
+        var startY=0f
+        var dragging=false
+        handle.setOnTouchListener { view,event ->
+            val host=frame ?: return@setOnTouchListener false
+            when(event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    x=event.rawX; y=event.rawY
+                    startX=pad.translationX; startY=pad.translationY
+                    dragging=false
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx=event.rawX-x
+                    val dy=event.rawY-y
+                    if (kotlin.math.abs(dx)+kotlin.math.abs(dy)>px(18)) dragging=true
+                    if (dragging) {
+                        relativeX=((startX+dx)/(host.width-pad.width).coerceAtLeast(1)).coerceIn(0f,1f)
+                        relativeY=((startY+dy)/(host.height-pad.height).coerceAtLeast(1)).coerceIn(0f,1f)
+                        positionPad()
+                        host.requestLayout()
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP -> if (!dragging) view.performClick()
+            }
+            true
+        }
+        pad.addView(handle, LinearLayout.LayoutParams(-1,px(85)))
+    }
     private var upper = true
     private val prefs by lazy { getSharedPreferences("keyboard", MODE_PRIVATE) }
     private fun option(key: String) = prefs.getInt(key, 0)
@@ -50,6 +115,8 @@ class Keyboard : InputMethodService() {
     override fun onFinishInput() {
         correction = null
         calculator = Calculator()
+        prose=false
+        tools=0
         board?.removeAllViews()
         super.onFinishInput()
     }
@@ -132,15 +199,20 @@ class Keyboard : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
+        val host = android.widget.FrameLayout(this)
+        frame = host
         val root = Pad(this)
+        host.addView(root,android.widget.FrameLayout.LayoutParams(-1,-2))
+        host.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> if (frame===host) positionPad() }
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(Color.rgb(11,11,11))
         board = root
         root.addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
+            if (board===root) positionPad()
             if (r-l > 0 && r-l != oldR-oldL) root.post { if (board === root) render() }
         }
         render()
-        return root
+        return host
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -160,6 +232,8 @@ class Keyboard : InputMethodService() {
             InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE, InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT,
             InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT, InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS
         ) && (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+        if (!prose) floating=false
+        calculator = Calculator()
         words.loadPersonal(prose && option("learn")==1)
         upper = shouldCapitalize()
         render()
@@ -171,9 +245,18 @@ class Keyboard : InputMethodService() {
     private fun render() {
         val root = board ?: return
         val dm = resources.displayMetrics
-        scale = min((root.width.takeIf { it > 0 } ?: dm.widthPixels)/945f, dm.heightPixels*0.56f/770)
+        val host = frame ?: return
+        val available = host.width.takeIf { it > 0 } ?: dm.widthPixels
+        val padWidth = if (floating) (available*.82f).roundToInt() else available
+        val targetWidth = if (floating) padWidth else -1
+        if (root.layoutParams.width != targetWidth) {
+            root.layoutParams = android.widget.FrameLayout.LayoutParams(targetWidth,-2)
+        }
+        host.minimumHeight = if (floating) (dm.heightPixels*.68f).roundToInt() else 0
+        scale = min(padWidth/945f, dm.heightPixels*0.56f/(if (floating) 960f else 890f))
+        root.post { if (board===root) positionPad() }
         root.removeAllViews()
-        (root as? Pad)?.onHistory = if (tools==0 && prose) { right ->
+        root.onHistory = if (tools==0 && prose) { right ->
             command(if (right) android.R.id.redo else android.R.id.undo)
         } else null
         val height = listOf(1f,0.88f,1.1f)[option("height")]
@@ -183,10 +266,11 @@ class Keyboard : InputMethodService() {
         val surface = Color.parseColor(if (light) "#E3E6EB" else "#0B0B0B")
         val panel = Color.parseColor(if (light) "#CFD5DE" else "#262626")
         root.setBackgroundColor(surface)
-        val hand = option("hand")
-        val inset = ((root.width.takeIf { it > 0 } ?: dm.widthPixels) * 0.18f).roundToInt()
+        val hand = if (floating) 0 else option("hand")
+        val inset = (padWidth * 0.18f).roundToInt()
         root.setPadding(if (hand == 2) inset else 0, 0, if (hand == 1) inset else 0, px(18))
         if (hand != 0) scale *= 0.82f
+        if (floating) addHandle(root,ink)
         val contrast = option("theme") == 2
         fun buttons(keys: List<String>, action: (String) -> Unit) {
             val line = LinearLayout(this)
@@ -272,10 +356,16 @@ class Keyboard : InputMethodService() {
                 when(it) {
                     "Frases" -> open(4)
                     "Calculadora" -> open(5)
-                    else -> { prefs.edit().putInt("hand",(hand+1)%3).apply(); open(0) }
+                    else -> { floating=false; prefs.edit().putInt("hand",(hand+1)%3).apply(); open(0) }
                 }
             }
-            buttons(listOf("Ajustes","Portapapeles")) { open(if(it=="Ajustes") 3 else 6) }
+            buttons(listOf("Ajustes","Portapapeles",if(floating) "Anclar" else "Flotante")) {
+                when(it) {
+                    "Ajustes" -> open(3)
+                    "Portapapeles" -> open(6)
+                    else -> { floating=!floating; open(0) }
+                }
+            }
             return
         }
         if (tools==4) {
@@ -387,11 +477,7 @@ class Keyboard : InputMethodService() {
                 })
             }
         }
-        val toolbar = layout.getJSONArray(when (tools) {
-            1 -> "emoji"
-            2 -> "shortcuts"
-            else -> "toolbar"
-        })
+        val toolbar = layout.getJSONArray("toolbar")
         row(List(toolbar.length()) { toolbar.getString(it) }, -1)
         if (prose && !symbols && option("suggest")==0) {
             val (raw,previous) = contextWords()

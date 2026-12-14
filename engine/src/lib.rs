@@ -34,22 +34,53 @@ fn best(trace: &str, words: &str) -> i32 {
     result
 }
 
+// Offer a correction only when a single different key is next to the intended one.
+fn neighbor(input: &str, dictionary: &str) -> i32 {
+    fn position(c: char) -> Option<(i32,i32)> {
+        for (y, row) in ["qwertyuiop","asdfghjklñ","zxcvbnm"].iter().enumerate() {
+            if let Some(x) = row.chars().position(|k| k == c) {
+                return Some((x as i32*2 + if y==2 {3} else {0},y as i32));
+            }
+        }
+        None
+    }
+    if input.chars().count()<4 || dictionary.lines().any(|w|w==input) { return -1; }
+    for (i,word) in dictionary.lines().enumerate() {
+        if word.chars().count()!=input.chars().count() {continue;}
+        let mut different=word.chars().zip(input.chars()).filter(|(a,b)| a!=b);
+        if let Some((a,b))=different.next() {
+            if different.next().is_some() || a=='ñ' || b=='ñ' {continue;}
+            if let (Some((x,y)),Some((u,v)))=(position(a),position(b)) {
+                if (x-u).abs()<=2 && (y-v).abs()<=1 {return i as i32;}
+            }
+        }
+    }
+    -1
+}
+
 #[cfg(target_os="android")]
 #[no_mangle]
 pub extern "system" fn Java_mx_keyguard_Trace_matchWord(
     mut env: jni::JNIEnv, _obj: jni::objects::JObject,
-    trace: jni::objects::JString, words: jni::objects::JString
+    trace: jni::objects::JString, words: jni::objects::JString, typing: jni::sys::jboolean
 ) -> i32 {
     let Ok(t) = env.get_string(&trace) else {return -1};
     let input: String = t.into();
     let Ok(w) = env.get_string(&words) else {return -1};
     let dictionary: String = w.into();
-    best(&input, &dictionary)
+    if typing!=0 {neighbor(&input,&dictionary)} else {best(&input,&dictionary)}
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn adjacent_keys() {
+        assert_eq!(neighbor("gola","hola"),0);
+        assert_eq!(neighbor("hola","hola"),-1);
+        assert_eq!(neighbor("gpla","hola"),-1);
+        assert_eq!(neighbor("manana","mañana"),-1);
+    }
     #[test]
     fn gestures() {
         let words = "hola\nmañana\nMéxico\nperro\nadiós";
