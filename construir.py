@@ -1,5 +1,7 @@
 """Compila en una copia temporal de HushFeed con el filtro propio de KeyGuard."""
 import os
+import sys
+import zipfile
 from pathlib import Path
 import shutil
 import subprocess
@@ -55,7 +57,20 @@ def build():
         (root / "local.properties").write_text(
             "sdk.dir=" + Path(sdk).resolve().as_posix() + "\n", encoding="utf-8")
         wrapper = "gradlew.bat" if os.name == "nt" else "gradlew"
-        subprocess.run([str(root / wrapper), "--no-daemon", ":patches:buildAndroid"],
+        options = []
+        if sys.platform.startswith("linux"):
+            tools = Path(sdk) / "build-tools"
+            versions = [p for p in tools.glob("*/aapt2")
+                        if all(x.isdigit() for x in p.parent.name.split("."))]
+            aapt = max(versions, key=lambda p: tuple(map(int, p.parent.name.split("."))))
+            options.append(f"-Pandroid.aapt2FromMavenOverride={aapt.resolve()}")
+        if os.environ.get("KEYGUARD_SOURCE_ZIP") == "1":
+            with zipfile.ZipFile("KeyGuard-source.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+                for file in root.rglob("*"):
+                    rel = file.relative_to(root)
+                    if ".git" not in rel.parts and file.is_file() and rel.name != "local.properties":
+                        archive.write(file, str(rel))
+        subprocess.run([str(root / wrapper), "--no-daemon", *options, ":patches:buildAndroid"],
                        cwd=root, check=True)
         bundle, = (root / "patches/build/release").glob("patches-*.mpp")
         shutil.copyfile(bundle, output)
