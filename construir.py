@@ -24,6 +24,19 @@ def integrate(folder):
     target.write_text(code.replace(HOOK, RULE + HOOK), encoding="utf-8")
 
 
+def pin_bom(root):
+    # Same POM checksum as SysAdminDoc/HushGram and HushFacebook.
+    metadata = root / "gradle/verification-metadata.xml"
+    xml = metadata.read_text(encoding="utf-8")
+    component = """      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-bom" version="1.8.0">
+         <artifact name="kotlinx-coroutines-bom-1.8.0.pom">
+            <sha256 value="1239e9dbe1397cd5971342956b2511bc3ace7b641842e4372a088dcfa8b9ad55"/>
+         </artifact>
+      </component>
+"""
+    metadata.write_text(xml.replace("</components>", component + "</components>"), encoding="utf-8")
+
+
 def build():
     sdk = os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT")
     if not sdk or not Path(sdk).is_dir():
@@ -38,6 +51,7 @@ def build():
         if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() != REV:
             raise ValueError("La revisión de HushFeed no coincide")
         integrate(root / SOURCE)
+        pin_bom(root)
         (root / "local.properties").write_text(
             "sdk.dir=" + Path(sdk).resolve().as_posix() + "\n", encoding="utf-8")
         wrapper = "gradlew.bat" if os.name == "nt" else "gradlew"
