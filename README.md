@@ -12,3 +12,7 @@ Teclado experimental en Kotlin para Android 9 o posterior. Distribución QWERTY 
 El portapapeles pega texto solo al pulsarlo. El micrófono abre el selector para elegir un método de voz instalado. El engrane abre ajustes del sistema. Los iconos son provisionales. No incluye dictado propio, predicción, autocorrección ni motor Rust.
 
 Para compilar usa JDK 17, SDK Android 35 y Gradle 8.9 con `gradle :app:assembleDebug`.
+
+## Vista previa
+
+Descarga KeyGuard.html y ábrelo en el navegador. Permite probar la distribución, letras, acentos, signos, emojis y borrado. Los accesos del sistema solo funcionan en Android. La distribución del HTML incluye una copia de layout.json.
