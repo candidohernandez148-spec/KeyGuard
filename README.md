@@ -41,10 +41,20 @@ El flujo «Verificar código Android y Rust» compila la interfaz Java de la rev
 - Prueba selección de un canal privado propio, denegación de permisos y cancelación de respaldo. Verifica que no se modifican mensajes ajenos a NexaDrive.
 - Prueba cierre de sesión y recuperación antes de considerar su uso diario.
 
-### NexaDrive 0.1.2
+### NexaDrive 0.1.3
 
 La compilación de prueba de Actions usa -PparallelInstall para poder instalarse junto a versiones anteriores sin borrar datos. El nombre visible es NexaDrive. Si usas otra instalación, inicia sesión con la cuenta propietaria del canal y recupera tu bóveda con la clave original.
 
 En Ajustes abre Por enlace, pega la invitación privada completa y pulsa Verificar enlace. La consulta se hace con checkChatInviteLink de TDLib. La app no se une a canales ni envía solicitudes de acceso. Solo acepta canales privados propios sin grupo vinculado ni eliminación automática. Toca el título verificado para guardar el destino. El enlace no se guarda en preferencias. Pulsa Sincronizar para recuperar archivos de NexaDrive que ya existan en ese destino. Los archivos de otros destinos no se trasladan automáticamente.
 
 Si el respaldo diario está activo, desactívalo antes de seleccionar un nuevo destino. Después puedes reactivarlo. Para buscar por título usa Por nombre.
+
+### Archivos y transferencias
+
+En Archivos toca Recientes para alternar entre orden cronológico, nombre y tamaño. Transferencias muestra las subidas en cola, canceladas o interrumpidas. Reintentar usa el archivo original y el destino de la tarea. Si Android revocó el permiso de lectura, selecciona otra vez el documento. Quitar de la lista descarta el registro de trabajo, sin borrar el original ni los bloques ya enviados. Si el destino guardado aún no está disponible, la app conserva la selección y permite volver a verificarla con Sincronizar.
+
+El índice local se conserva ante páginas vacías o repetidas. Una consulta completa con resultados solo retira entradas ausentes después de una confirmación individual de Telegram, hasta 30 comprobaciones por sincronización. Si se borra todo fuera de NexaDrive, pueden quedar entradas locales obsoletas. La aplicación muestra únicamente documentos de su formato cifrado. No importa automáticamente los archivos ordinarios del chat.
+
+### Referencia técnica
+
+Se revisaron el diagnóstico, las pruebas de paginación, la pasarela TDLib y el trabajo de transferencias de [TeleDrive](https://github.com/mitegab/teledrive/tree/acf2ab6728e91a360484b4fcc9bf8215019f7fbb). NexaDrive utiliza una implementación propia adaptada a sus manifiestos cifrados y canales privados.

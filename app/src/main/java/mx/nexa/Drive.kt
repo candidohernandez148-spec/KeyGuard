@@ -22,6 +22,7 @@ class Drive:Application() {
     lateinit var secrets:Secure
     lateinit var td:Telegram
     lateinit var vault:Vault
+    lateinit var uploads:Queue
     val ready=MutableStateFlow(false)
     val pin=MutableStateFlow(false)
     var job:Job?=null
@@ -31,6 +32,8 @@ class Drive:Application() {
         secrets=Secure(this)
         td=Telegram(this,secrets,scope)
         vault=Vault(this,td,secrets)
+        uploads=Queue(this)
+        scope.launch { uploads.observe() }
         scope.launch {
             td.stage.collect {
                 ready.value=false
@@ -106,9 +109,10 @@ class Drive:Application() {
         try {
             exits.mark("ELEGIR")
             val verified=if(loc.id==td.saved) Destination(td.saved,"Mensajes guardados")
-                else withTimeout(15000) { td.channel(loc.id) }
+                else withTimeout(15000) { td.channel(loc.id,loc.groupId) }
             exits.mark("INDICE")
             val cache=readLocal(verified.id)
+            verified.groupId?.let { secrets.put("group-${td.saved}-${verified.id}",it.toString()) }
             secrets.put("destination-${td.saved}",verified.id.toString())
             td.owner=verified.id
             td.location.value=verified.name
@@ -119,15 +123,8 @@ class Drive:Application() {
     }
     fun refresh()=task("Sincronizar"){ sync() }
     fun schedule(uri:Uri,folder:String) {
-        val path=json("uri" to uri.toString(),"folder" to folder,"owner" to td.owner).toString()
-        val token="work-"+java.security.MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).b64()
-        secrets.put(token,path)
-        val data=workDataOf("task" to token)
-        val req=OneTimeWorkRequestBuilder<Upload>().setInputData(data)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .addTag("uploads").build()
-        WorkManager.getInstance(this).enqueueUniqueWork(token,ExistingWorkPolicy.KEEP,req)
-        if(!vault.busy.value) vault.progress.value="En cola"
+        val owner=td.owner
+        act { uploads.add(uri,folder,owner) }
     }
     fun stop() {
         job?.cancel()
@@ -159,12 +156,17 @@ class Upload(context:Context,params:WorkerParameters):CoroutineWorker(context,pa
             if(app.td.owner!=owner) return@withContext Result.failure()
             val uri=Uri.parse(path.getString("uri"))
             app.vault.runTask("Subida") { check(app.td.owner==owner); app.vault.upload(uri,path.getString("folder")) }
-            app.secrets.remove(token)
+            app.uploads.forget(token)
             Result.success()
         } catch(e:Exception) {
             if(e is CancellationException && e !is TimeoutCancellationException) throw e
-            app.td.error.value="Subida interrumpida. Vuelve a seleccionar el archivo para reanudar."
-            if(runAttemptCount<2 && e !is SecurityException) Result.retry() else Result.failure()
+            if(Reliability.canRetry(runAttemptCount,e)) return@withContext Result.retry()
+            app.td.error.value=when(e) {
+                is SecurityException -> "Acceso perdido. Selecciona de nuevo el archivo original."
+                is TelegramFailure -> e.message ?: "Telegram rechazó la subida."
+                else -> "Subida interrumpida. Revisa Transferencias."
+            }
+            Result.failure()
         }
     }
 }

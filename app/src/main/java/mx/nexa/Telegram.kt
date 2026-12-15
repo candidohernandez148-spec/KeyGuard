@@ -72,7 +72,7 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
                     throw IllegalArgumentException(Invite.failure(code,result.optString("message")))
                 if(code==404 && q.optString("@type")=="loadChats") return obj("ok")
                 if(code==404 && q.optString("@type")=="getMessage") throw MessageMissing()
-                error(when(code) {
+                throw TelegramFailure(code,when(code) {
                     429 -> "Demasiados intentos. Espera antes de continuar."
                     401 -> "Sesión no autorizada"
                     else -> "Telegram ($code) · "+result.optString("message").substringBefore(':').take(75)
@@ -90,7 +90,7 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
                 "use_file_database" to true,"use_chat_info_database" to true,"use_message_database" to true,
                 "api_id" to cfg.getInt("id"),"api_hash" to cfg.getString("hash"),
                 "system_language_code" to "es","device_model" to android.os.Build.MODEL,
-                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.1.2"))
+                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.1.3"))
             "authorizationStateWaitPhoneNumber" -> stage.value="Teléfono"
             "authorizationStateWaitCode" -> stage.value="Código"
             "authorizationStateWaitPassword" -> stage.value="Contraseña 2FA"
@@ -99,14 +99,15 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
             "authorizationStateReady" -> {
                 val uid=call(obj("getMe")).getLong("id")
                 saved=call(obj("createPrivateChat","user_id" to uid,"force" to true)).getLong("id")
-                owner=saved
-                location.value="Mensajes guardados"
                 val previous=store.read("destination-$saved")?.toLongOrNull()
-                if(previous!=null && previous!=saved) {
-                    runCatching { channel(previous) }.onSuccess {
-                        location.value=it.name
-                        owner=it.id
-                    }.onFailure { error.value="Canal no disponible. Se abrió Mensajes guardados." }
+                owner=Reliability.destination(saved,previous)
+                location.value="Mensajes guardados"
+                if(owner!=saved) {
+                    location.value="Canal pendiente de verificar"
+                    try { withTimeout(12000) { verifyDestination() } }
+                    catch(e:Exception) {
+                        error.value="Canal pendiente. Sincroniza para reintentar o elige otro destino en Ajustes."
+                    }
                 }
                 stage.value="Listo"
             }
@@ -125,6 +126,15 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
             }
             else -> stage.value="Autorización no compatible"
         }
+    }
+    suspend fun verifyDestination() {
+        val current=owner
+        check(current!=0L)
+        if(current==saved) return
+        val group=store.read("group-$saved-$current")?.toLongOrNull()
+        val verified=channel(current,group)
+        check(owner==current)
+        location.value=verified.name
     }
     suspend fun login(value:String) {
         val q=when(stage.value) {

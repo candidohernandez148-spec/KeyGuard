@@ -2,7 +2,7 @@ package mx.nexa
 
 import kotlinx.coroutines.CancellationException
 
-data class Destination(val id:Long,val name:String)
+data class Destination(val id:Long,val name:String,val groupId:Long?=null)
 
 object ChannelSearch {
     const val LIMIT=12

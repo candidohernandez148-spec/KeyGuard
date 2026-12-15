@@ -12,8 +12,13 @@ import java.security.MessageDigest
 
 
 
-suspend fun Telegram.channel(id:Long):Destination {
-    val chat=call(obj("getChat","chat_id" to id))
+suspend fun Telegram.channel(id:Long,knownGroup:Long?=null):Destination {
+    val chat=try { call(obj("getChat","chat_id" to id)) }
+    catch(e:TelegramFailure) {
+        if(knownGroup==null || e.code !in listOf(400,404)) throw e
+        call(obj("createSupergroupChat","supergroup_id" to knownGroup,"force" to true))
+    }
+    require(chat.getLong("id")==id) { "El canal recuperado no coincide." }
     val type=chat.getJSONObject("type")
     require(type.optString("@type")=="chatTypeSupergroup" && type.optBoolean("is_channel")) { "Elige un canal" }
     val group=call(obj("getSupergroup","supergroup_id" to type.getLong("supergroup_id")))
@@ -21,7 +26,7 @@ suspend fun Telegram.channel(id:Long):Destination {
     require((group.optJSONObject("usernames")?.optJSONArray("active_usernames")?.length() ?: 0)==0 &&
         !group.optBoolean("has_location") && !group.optBoolean("has_linked_chat")) { "Se requiere un canal privado sin grupo vinculado" }
     require(chat.optInt("message_auto_delete_time")==0) { "Desactiva el borrado automático del canal" }
-    return Destination(id,chat.getString("title").take(120))
+    return Destination(id,chat.getString("title").take(120),type.getLong("supergroup_id"))
 }
 
 suspend fun Telegram.fromInvite(raw:String):Destination {
@@ -92,7 +97,7 @@ class Backup(context:Context, params:WorkerParameters):CoroutineWorker(context,p
         } catch(e:Exception) {
             if(e is CancellationException && e !is TimeoutCancellationException) throw e
             app.td.error.value="Respaldo pendiente. Comprueba los permisos de la carpeta y la conexión."
-            Result.retry()
+            if(Reliability.canRetry(runAttemptCount,e)) Result.retry() else Result.failure()
         }
     }
 }

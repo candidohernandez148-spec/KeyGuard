@@ -69,35 +69,44 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         paused.first { !it }
     }
     suspend fun sync() {
-        val all=linkedMapOf<Long,Entry>()
-        val old=entries.value.associateBy { it.id }
-        var cursor=0L
+        td.verifyDestination()
+        val chat=td.owner
+        val known=entries.value.associateBy { it.id }
+        val recovered=linkedMapOf<Long,Entry>()
+        val secret=key
         var skipped=0
-        while(true) {
+        val complete=Reliability.scan<JSONObject>(fetch={ cursor ->
             checkpoint()
-            val rows=td.call(obj("getChatHistory","chat_id" to td.owner,"from_message_id" to cursor,
+            check(chat==td.owner)
+            val rows=td.call(obj("getChatHistory","chat_id" to chat,"from_message_id" to cursor,
                 "offset" to 0,"limit" to 100,"only_local" to false)).getJSONArray("messages")
-            if(rows.length()==0) break
-            val before=cursor
-            for(i in 0 until rows.length()) {
-                val msg=rows.getJSONObject(i)
-                cursor=msg.getLong("id")
-                val c=msg.optJSONObject("content") ?: continue
-                if(c.optString("@type")!="messageDocument" || c.optJSONObject("caption")?.optString("text")!=INDEX) continue
-                if(!msg.isNull("sending_state")) continue
-                val prior=old[cursor]
-                if(prior!=null) { all[cursor]=prior;continue }
+            List(rows.length()){ rows.getJSONObject(it) }
+        },id={it.getLong("id")}) visit@{ msg ->
+            val id=msg.getLong("id")
+            val c=msg.optJSONObject("content") ?: return@visit
+            if(c.optString("@type")!="messageDocument" || c.optJSONObject("caption")?.optString("text")!=INDEX ||
+                !msg.isNull("sending_state")) return@visit
+            val local=known[id]
+            if(local!=null) { recovered[id]=local; return@visit }
+            checkpoint()
+            try {
                 val raw=td.read(msg,INDEX)
-                try {
-                    val metadata=Engine.transform(key,raw,INDEX.toByteArray(),true)
-                    all[cursor]=Entry(cursor,JSONObject(metadata.decodeToString()))
-                } catch(_:SecurityException) { skipped++ }
-                progress.value="Recuperados · ${all.size}"
-            }
-            if(cursor==before) break
+                val plain=Engine.transform(secret,raw,INDEX.toByteArray(),true)
+                recovered[id]=Entry(id,JSONObject(plain.decodeToString()))
+                progress.value="Recuperados · ${recovered.size}"
+            } catch(_:SecurityException) { skipped++ }
+              catch(_:JSONException) { skipped++ }
+              catch(_:IllegalArgumentException) { skipped++ }
+              catch(_:MessageMissing) { skipped++ }
         }
-        if(skipped>0) td.error.value="$skipped índices no se abrieron. Comprueba la clave de recuperación."
-        save(all.values.toList())
+        val merged=Reliability.merge(known,recovered,complete && skipped==0) { id ->
+            try { td.message(id); false } catch(_:MessageMissing) { true }
+        }
+        check(chat==td.owner)
+        if(skipped>0) td.error.value="$skipped índices sin abrir. Verifica la clave. Se conservó el índice anterior."
+        else if(known.keys.any { it !in recovered && it in merged })
+            td.error.value="Historial incompleto. Se conservaron los archivos locales sin confirmar."
+        save(merged.values.toList())
     }
     private suspend fun push(bytes:ByteArray,tag:String):Long {
         val file=File.createTempFile("nx-", ".bin",ctx.cacheDir)
@@ -111,7 +120,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         save(listOf(Entry(id,meta))+entries.value)
     }
     suspend fun upload(uri:Uri,folder:String) {
-        if(td.owner!=td.saved) td.channel(td.owner)
+        td.verifyDestination()
         val cr=ctx.contentResolver
         val name=cr.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
             if(it.moveToFirst()) it.getString(0) else null
@@ -159,6 +168,8 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         store.remove(stamp)
     }
     suspend fun download(e:Entry,uri:Uri) {
+        check(entries.value.any { it.id==e.id && it.uid==e.uid }) { "Selecciona el destino original." }
+        td.verifyDestination()
         val digest=MessageDigest.getInstance("SHA-256")
         val cr=ctx.contentResolver
         var size=0L
@@ -182,6 +193,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         }
     }
     suspend fun delete(e:Entry) {
+        td.verifyDestination()
         check(entries.value.any { it.id==e.id && it.uid==e.uid })
         val actual=td.read(td.message(e.id),INDEX)
         val verified=JSONObject(Engine.transform(key,actual,INDEX.toByteArray(),true).decodeToString())

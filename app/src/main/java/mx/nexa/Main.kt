@@ -1,6 +1,7 @@
 package mx.nexa
 
 import android.content.Intent
+import androidx.work.WorkInfo
 import android.net.Uri
 import android.os.Bundle
 import android.text.format.Formatter
@@ -120,6 +121,7 @@ class Main:FragmentActivity() {
         val vault=app.vault
         val entries by vault.entries.collectAsState()
         val stars by vault.stars.collectAsState()
+        val uploads by app.uploads.rows.collectAsState()
         val progress by vault.progress.collectAsState()
         val location by app.td.location.collectAsState()
         val choices by app.destinations.collectAsState()
@@ -172,6 +174,7 @@ class Main:FragmentActivity() {
                 tab=1
             }
         }
+        var sort by remember { mutableIntStateOf(0) }
         val tabs=listOf("Archivos","Transferencias","Ajustes")
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -191,13 +194,21 @@ class Main:FragmentActivity() {
                         Field("Buscar archivos",search){search=it}
                         Field("Carpeta de destino · vacía para ver todo",folder){folder=it}
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            AssistChip(onClick={sort=(sort+1)%3},label={Text(listOf("Recientes","Nombre","Tamaño")[sort])})
                             FilterChip(folder.isEmpty() && !favorites,{folder="";favorites=false},{Text("Todo")})
                             FilterChip(favorites,{favorites=!favorites},{Text("★ Favoritos")})
                             entries.map{it.folder}.distinct().filter{it.isNotBlank()}.forEach { f ->
                                 FilterChip(folder==f,{folder=f},{Text(f)})
                             }
                         }
-                        val visible=entries.filter { Rules.matches(search,folder,it.name,it.folder,favorites,it.uid in stars) }
+                        val visible=remember(entries,search,folder,favorites,stars,sort) {
+                            val filtered=entries.filter { Rules.matches(search,folder,it.name,it.folder,favorites,it.uid in stars) }
+                            when(sort) {
+                                1 -> filtered.sortedBy { it.name.lowercase() }
+                                2 -> filtered.sortedByDescending { it.size }
+                                else -> filtered
+                            }
+                        }
                         LazyColumn {
                             if(visible.isEmpty()) item { Text("Sin archivos aquí. Sube documentos o sincroniza tu bóveda.",Modifier.padding(vertical=18.dp)) }
                             items(visible,key={it.id}) { e ->
@@ -227,8 +238,33 @@ class Main:FragmentActivity() {
                         }
                         if(busy && !paused) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(busy) OutlinedButton(onClick={vault.paused.value=!paused}){ Text(if(paused) "Reanudar" else "Pausar tras el bloque") }
-                        TextButton(onClick={app.stop()}){Text("Cancelar transferencias")}
-                        Text("Las subidas interrumpidas se pueden reanudar al elegir el mismo archivo y carpeta.",fontSize=14.sp)
+                        if(busy || uploads.isNotEmpty()) TextButton(onClick={app.stop()}) { Text("Cancelar transferencias") }
+                        Text("Subidas pendientes · ${uploads.size}",fontWeight=FontWeight.Bold)
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(uploads,key={it.token}) { row ->
+                                val active=row.state?.isFinished==false
+                                val same=row.owner==app.td.owner
+                                val status=when(row.state) {
+                                    WorkInfo.State.RUNNING -> "En proceso"
+                                    WorkInfo.State.ENQUEUED -> if(row.attempt>0) "Reintento pendiente" else "En cola"
+                                    WorkInfo.State.BLOCKED -> "En espera"
+                                    WorkInfo.State.CANCELLED -> "Cancelada"
+                                    else -> "Interrumpida"
+                                }
+                                Column(Modifier.fillMaxWidth().padding(vertical=8.dp)) {
+                                    Text(row.label,maxLines=2,fontWeight=FontWeight.Medium)
+                                    Text(if(same) status else "Selecciona el destino original",fontSize=13.sp)
+                                    Row {
+                                        if(active) TextButton(onClick={app.uploads.cancel(row.token)}) { Text("Cancelar") }
+                                        else {
+                                            TextButton(enabled=same,onClick={app.act { app.uploads.enqueue(row.token) }}) { Text("Reintentar") }
+                                            TextButton(onClick={app.act { app.uploads.forget(row.token) }}) { Text("Quitar de la lista") }
+                                        }
+                                    }
+                                }
+                                HorizontalDivider()
+                            }
+                        }
                     }
                     else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Text("Telegram · $location",fontWeight=FontWeight.Bold)
