@@ -1,0 +1,149 @@
+package mx.nexa
+
+import android.content.Context
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.drinkless.tdlib.JsonClient
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import java.io.File
+
+fun obj(type:String,vararg fields:Pair<String,Any>) = json("@type" to type,*fields)
+class Telegram(private val ctx:Context,private val store:Secure,private val scope:CoroutineScope) {
+    val stage=MutableStateFlow("Configurar API")
+    val error=MutableStateFlow("")
+    private val seq=AtomicLong()
+    private val replies=ConcurrentHashMap<Long,CompletableDeferred<JSONObject>>()
+    private val sent=ConcurrentHashMap<Pair<Long,Long>,CompletableDeferred<Long>>()
+    @Volatile private var client=0
+    @Volatile var owner=0L
+    private var cfg=JSONObject()
+    private var closing=false
+    fun start(config:JSONObject) {
+        check(client==0)
+        cfg=config
+        stage.value="Conectando"
+        JsonClient.execute(obj("setLogVerbosityLevel","new_verbosity_level" to 0).toString())
+        client=JsonClient.createClientId()
+        scope.launch {
+            while(client!=0) {
+                val data=JsonClient.receive(1.0) ?: continue
+                val row=JSONObject(data)
+                if(row.optInt("@client_id")!=client) continue
+                val extra=row.optLong("@extra")
+                if(extra!=0L) {
+                    replies.remove(extra)?.complete(row)
+                    continue
+                }
+                when(row.optString("@type")) {
+                    "updateAuthorizationState" -> {
+                        val state=row.getJSONObject("authorization_state").getString("@type")
+                        scope.launch { runCatching { auth(state) }.onFailure { error.value=it.message ?: "Error de sesión" } }
+                    }
+                    "updateMessageSendSucceeded","updateMessageSendFailed" -> {
+                        val msg=row.getJSONObject("message")
+                        val id=msg.getLong("chat_id") to row.getLong("old_message_id")
+                        if(id.first!=owner) continue
+                        val d=sent.computeIfAbsent(id){CompletableDeferred()}
+                        if(row.has("error")) d.completeExceptionally(IllegalStateException("Telegram rechazó el envío"))
+                        else d.complete(msg.getLong("id"))
+                        scope.launch { delay(900000); sent.remove(id,d) }
+                    }
+                }
+            }
+        }
+        scope.launch { runCatching { call(obj("getOption","name" to "version")) } }
+    }
+    suspend fun call(q:JSONObject):JSONObject {
+        check(client!=0) { "Sesión cerrada" }
+        val n=seq.incrementAndGet()
+        val d=CompletableDeferred<JSONObject>()
+        replies[n]=d
+        try {
+            JsonClient.send(client,q.put("@extra",n).toString())
+            val result=withTimeout(300000){ d.await() }
+            if(result.optString("@type")=="error") {
+                val code=result.optInt("code")
+                error(when(code) {
+                    429 -> "Demasiados intentos. Espera antes de continuar."
+                    401 -> "Sesión no autorizada"
+                    else -> "Telegram ($code) · "+result.optString("message").substringBefore(':').take(75)
+                })
+            }
+            return result
+        } finally { replies.remove(n) }
+    }
+    private suspend fun auth(s:String) {
+        when(s) {
+            "authorizationStateWaitTdlibParameters" -> call(obj("setTdlibParameters",
+                "database_directory" to File(ctx.noBackupFilesDir,"td").path,
+                "files_directory" to File(ctx.cacheDir,"td").path,
+                "database_encryption_key" to cfg.getString("db"),
+                "use_file_database" to true,"use_chat_info_database" to true,"use_message_database" to true,
+                "api_id" to cfg.getInt("id"),"api_hash" to cfg.getString("hash"),
+                "system_language_code" to "es","device_model" to android.os.Build.MODEL,
+                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.1.0"))
+            "authorizationStateWaitPhoneNumber" -> stage.value="Teléfono"
+            "authorizationStateWaitCode" -> stage.value="Código"
+            "authorizationStateWaitPassword" -> stage.value="Contraseña 2FA"
+            "authorizationStateWaitEmailAddress" -> stage.value="Correo"
+            "authorizationStateWaitEmailCode" -> stage.value="Código de correo"
+            "authorizationStateReady" -> {
+                val uid=call(obj("getMe")).getLong("id")
+                owner=call(obj("createPrivateChat","user_id" to uid,"force" to true)).getLong("id")
+                stage.value="Listo"
+            }
+            "authorizationStateLoggingOut","authorizationStateClosing" -> stage.value="Cerrando"
+            "authorizationStateClosed" -> {
+                owner=0
+                if(closing) {
+                    File(ctx.noBackupFilesDir,"td").deleteRecursively()
+                    File(ctx.cacheDir,"td").deleteRecursively()
+                    store.clear()
+                }
+                closing=false
+                client=0
+                stage.value="Configurar API"
+            }
+            else -> stage.value="Autorización no compatible"
+        }
+    }
+    suspend fun login(value:String) {
+        val q=when(stage.value) {
+            "Teléfono" -> obj("setAuthenticationPhoneNumber","phone_number" to value.trim())
+            "Código" -> obj("checkAuthenticationCode","code" to value.trim())
+            "Contraseña 2FA" -> obj("checkAuthenticationPassword","password" to value)
+            "Correo" -> obj("setAuthenticationEmailAddress","email_address" to value.trim())
+            "Código de correo" -> obj("checkAuthenticationEmailCode","code" to obj("emailAddressAuthenticationCode","code" to value.trim()))
+            else -> return
+        }
+        call(q)
+    }
+    suspend fun logout() {
+        closing=true
+        try { call(obj(if(owner==0L) "close" else "logOut")) }
+        catch(e:Exception) { closing=false;throw e }
+    }
+    suspend fun send(file:File,tag:String):Long {
+        val doc=obj("inputDocument","document" to obj("inputFileLocal","path" to file.path),"disable_content_type_detection" to true)
+        val input=obj("inputMessageDocument","document" to doc,"caption" to obj("formattedText","text" to tag))
+        val reply=call(obj("sendMessage","chat_id" to owner,"input_message_content" to input))
+        val id=reply.getLong("id")
+        if(reply.isNull("sending_state")) return id
+        val k=owner to id
+        try { return withTimeout(900000) { sent.computeIfAbsent(k){CompletableDeferred()}.await() } }
+        finally { sent.remove(k) }
+    }
+    suspend fun message(id:Long)=call(obj("getMessage","chat_id" to owner,"message_id" to id))
+    suspend fun read(msg:JSONObject,tag:String):ByteArray {
+        val content=msg.getJSONObject("content")
+        require(content.getJSONObject("caption").getString("text")==tag)
+        val doc=content.getJSONObject("document").getJSONObject("document")
+        require(doc.getLong("size") in 1..17000000)
+        val file=call(obj("downloadFile","file_id" to doc.getInt("id"),"priority" to 8,"synchronous" to true))
+        val local=file.getJSONObject("local")
+        check(local.getBoolean("is_downloading_completed"))
+        return File(local.getString("path")).readBytes()
+    }
+}
