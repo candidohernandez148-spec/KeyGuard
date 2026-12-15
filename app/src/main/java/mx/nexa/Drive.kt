@@ -1,0 +1,105 @@
+package mx.nexa
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.work.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.json.JSONObject
+
+class Drive:Application() {
+    val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+    lateinit var secrets:Secure
+    lateinit var td:Telegram
+    lateinit var vault:Vault
+    val ready=MutableStateFlow(false)
+    val pin=MutableStateFlow(false)
+    var job:Job?=null
+    override fun onCreate() {
+        super.onCreate()
+        secrets=Secure(this)
+        td=Telegram(this,secrets,scope)
+        vault=Vault(this,td,secrets)
+        scope.launch {
+            td.stage.collect {
+                ready.value=false
+                if(it=="Listo" && secrets.read("key")!=null) open()
+                if(it=="Configurar API") vault.entries.value=emptyList()
+            }
+        }
+        act {
+            pin.value=secrets.read("bio")=="yes"
+            secrets.read("config")?.let { td.start(JSONObject(it)) }
+        }
+    }
+    fun act(block:suspend ()->Unit):Job=scope.launch {
+        td.error.value=""
+        try { block() } catch(e:CancellationException) {
+            if(e is TimeoutCancellationException) td.error.value="Se agotó la espera. Intenta de nuevo."
+        } catch(e:Throwable) {
+            td.error.value=when(e) {
+                is UnsatisfiedLinkError -> "Biblioteca nativa no disponible"
+                is SecurityException -> "Revisa los permisos o la clave de recuperación"
+                else -> e.message?.take(130) ?: "Operación fallida"
+            }
+        }
+    }
+    fun configure(id:String,hash:String)=act {
+        val api=id.trim().toIntOrNull()
+        require(api!=null && api>0 && Regex("[0-9a-fA-F]{32}").matches(hash.trim())) { "Verifica el ID y los 32 caracteres del hash" }
+        val cfg=json("id" to api,"hash" to hash.trim(),"db" to randomKey().b64())
+        secrets.put("config",cfg.toString())
+        td.start(cfg)
+    }
+    fun key(value:String)=act {
+        require(runCatching { value.trim().bytes().size==32 }.getOrDefault(false)) { "Clave de recuperación inválida" }
+        secrets.put("key",value.trim())
+        open()
+        refresh()
+    }
+    private fun open() {
+        vault.local()
+        ready.value=true
+    }
+    fun task(label:String,block:suspend Vault.()->Unit) {
+        if(job?.isActive==true || vault.busy.value) return
+        job=act { vault.runTask(label) { vault.block() } }
+    }
+    fun refresh()=task("Sincronizar"){ sync() }
+    fun schedule(uri:Uri,folder:String) {
+        val data=workDataOf("uri" to uri.toString(),"folder" to folder,"owner" to td.owner)
+        val req=OneTimeWorkRequestBuilder<Upload>().setInputData(data)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .addTag("files").build()
+        WorkManager.getInstance(this).enqueueUniqueWork("upload-$uri-$folder",ExistingWorkPolicy.KEEP,req)
+        if(!vault.busy.value) vault.progress.value="En cola"
+    }
+    fun stop() {
+        job?.cancel()
+        WorkManager.getInstance(this).cancelAllWorkByTag("files")
+        vault.paused.value=false
+    }
+    fun signOut()=act {
+        stop()
+        ready.value=false
+        pin.value=false
+        td.logout()
+    }
+}
+class Upload(context:Context,params:WorkerParameters):CoroutineWorker(context,params) {
+    override suspend fun doWork():Result=withContext(Dispatchers.IO) {
+        val app=applicationContext as Drive
+        try {
+            withTimeout(60000) { app.ready.first { it } }
+            if(app.td.owner!=inputData.getLong("owner",0)) return@withContext Result.failure()
+            val uri=Uri.parse(inputData.getString("uri"))
+            app.vault.runTask("Subida") { app.vault.upload(uri,inputData.getString("folder").orEmpty()) }
+            Result.success()
+        } catch(e:Exception) {
+            if(e is CancellationException && e !is TimeoutCancellationException) throw e
+            app.td.error.value="Subida interrumpida. Vuelve a seleccionar el archivo para reanudar."
+            if(runAttemptCount<2 && e !is SecurityException) Result.retry() else Result.failure()
+        }
+    }
+}

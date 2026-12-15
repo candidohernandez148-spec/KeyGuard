@@ -1,0 +1,230 @@
+package mx.nexa
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.text.format.Formatter
+import android.view.WindowManager
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.biometric.BiometricPrompt
+import androidx.fragment.app.FragmentActivity
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.*
+
+class Main:FragmentActivity() {
+    private val app get()=application as Drive
+    private var unlocked by mutableStateOf(false)
+    override fun onStop() {
+        super.onStop()
+        unlocked=false
+    }
+    private fun verify(success:()->Unit) {
+        val prompt=BiometricPrompt(this,ContextCompat.getMainExecutor(this),object:BiometricPrompt.AuthenticationCallback(){
+            override fun onAuthenticationSucceeded(r:BiometricPrompt.AuthenticationResult) { success() }
+            override fun onAuthenticationError(code:Int,msg:CharSequence) { app.td.error.value=msg.toString() }
+        })
+        prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Desbloquear NexaDrive").setNegativeButtonText("Cancelar").build())
+    }
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        setContent {
+            val dark=isSystemInDarkTheme()
+            val scheme=if(dark) darkColorScheme(primary=Color(0xFF79E6C4),onPrimary=Color(0xFF00382E),
+                surface=Color(0xFF0B1518),background=Color(0xFF0B1518),primaryContainer=Color(0xFF17443C),
+                onPrimaryContainer=Color(0xFFB4F9E4))
+            else lightColorScheme(primary=Color(0xFF006B58),surface=Color(0xFFF7FAF9),background=Color(0xFFF7FAF9),
+                primaryContainer=Color(0xFFCCF5E9),onPrimaryContainer=Color(0xFF073D35))
+            MaterialTheme(colorScheme=scheme) {
+                Surface(Modifier.fillMaxSize()) {
+                    val error by app.td.error.collectAsState()
+                    val stage by app.td.stage.collectAsState()
+                    val ready by app.ready.collectAsState()
+                    val pin by app.pin.collectAsState()
+                    Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal=18.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(vertical=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Text("Nexa",fontWeight=FontWeight.Black,fontSize=25.sp)
+                            Text("Drive",fontSize=25.sp,color=scheme.primary)
+                            Spacer(Modifier.weight(1f))
+                            if(ready && (!pin || unlocked)) TextButton(onClick={app.refresh()}){Text("Sincronizar")}
+                        }
+                        if(error.isNotBlank()) Text(error,Modifier.fillMaxWidth().clickable{app.td.error.value=""}.padding(8.dp),color=scheme.error)
+                        when {
+                            pin && !unlocked -> Button(onClick={verify{unlocked=true}}){Text("Desbloquear")}
+                            stage!="Listo" -> key(stage) { Login(stage) }
+                            !ready -> Recovery()
+                            else -> Browser(pin)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    @Composable private fun Field(name:String,value:String,secret:Boolean=false,change:(String)->Unit) {
+        OutlinedTextField(value,change,Modifier.fillMaxWidth(),label={Text(name)},singleLine=true,
+            visualTransformation=if(secret) PasswordVisualTransformation() else VisualTransformation.None)
+    }
+    @Composable private fun Login(stage:String) {
+        var value by remember { mutableStateOf("") }
+        var hash by remember { mutableStateOf("") }
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+            Spacer(Modifier.height(22.dp))
+            Text(stage,style=MaterialTheme.typography.headlineMedium)
+            if(stage=="Conectando" || stage=="Cerrando") LinearProgressIndicator()
+            else if(stage!="Autorización no compatible") {
+                if(stage=="Configurar API") {
+                    Text("Cliente independiente que usa la API de Telegram. Los archivos cifrados se guardan en Mensajes guardados.")
+                    TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://my.telegram.org/apps")))}) { Text("Obtener credenciales en Telegram ↗") }
+                    Field("API ID",value){value=it}
+                    Field("API Hash",hash,true){hash=it}
+                } else Field(if(stage=="Teléfono") "Número con prefijo internacional" else stage,value,stage.contains("2FA")||stage.startsWith("Código")){value=it}
+                Button(modifier=Modifier.fillMaxWidth(),enabled=value.isNotBlank(),onClick={
+                    if(stage=="Configurar API") app.configure(value,hash) else app.act{app.td.login(value)}
+                }) { Text("Continuar") }
+            }
+            if(stage!="Configurar API" && stage!="Cerrando") TextButton(onClick={app.signOut()}){Text("Cambiar credenciales")}
+        }
+    }
+    @Composable private fun Recovery() {
+        var restore by remember { mutableStateOf(false) }
+        var input by remember { mutableStateOf("") }
+        val code=remember {randomKey().b64()}
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+            Text("Tu bóveda",style=MaterialTheme.typography.headlineMedium)
+            if(restore) {
+                Field("Clave de recuperación",input,true){input=it}
+            } else {
+                Text("Guarda esta clave fuera del teléfono. Si la pierdes, Telegram no podrá recuperar tus archivos.")
+                SelectionContainer { Text(code,fontWeight=FontWeight.Bold) }
+            }
+            Button(onClick={app.key(if(restore) input else code)}) {Text(if(restore) "Recuperar archivos" else "Ya guardé mi clave")}
+            TextButton(onClick={restore=!restore}){Text(if(restore) "Crear una bóveda" else "Tengo una clave")}
+        }
+    }
+    @Composable private fun Browser(pin:Boolean) {
+        val vault=app.vault
+        val entries by vault.entries.collectAsState()
+        val stars by vault.stars.collectAsState()
+        val progress by vault.progress.collectAsState()
+        val busy by vault.busy.collectAsState()
+        val paused by vault.paused.collectAsState()
+        var tab by remember { mutableIntStateOf(0) }
+        var search by remember { mutableStateOf("") }
+        var folder by remember { mutableStateOf("") }
+        var favorites by remember { mutableStateOf(false) }
+        var selected by remember { mutableStateOf<Entry?>(null) }
+        var pending by remember { mutableStateOf<Entry?>(null) }
+        var logout by remember { mutableStateOf(false) }
+        var show by remember { mutableStateOf(false) }
+        val sizes=remember(entries){ entries.groupingBy { it.hash }.eachCount() }
+        val picker=rememberLauncherForActivityResult(OpenMultipleDocuments()){ uris ->
+            uris.forEach { uri ->
+                runCatching { contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                app.schedule(uri,folder.trim())
+            }
+            if(uris.isNotEmpty()) tab=1
+        }
+        val save=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")){ uri ->
+            val e=selected
+            if(uri!=null && e!=null) {
+                app.task("Descarga"){download(e,uri)}
+                tab=1
+            }
+        }
+        val tabs=listOf("Archivos","Transferencias","Ajustes")
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Text(tabs[tab],style=MaterialTheme.typography.headlineMedium)
+                when(tab) {
+                    0 -> {
+                        Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(Formatter.formatFileSize(this@Main,entries.sumOf { it.size }),style=MaterialTheme.typography.titleLarge)
+                                    Text("${entries.size} archivos · AES-256",fontSize=13.sp)
+                                }
+                                Button(onClick={picker.launch(arrayOf("*/*"))}){Text("+ Subir")}
+                            }
+                        }
+                        Field("Buscar archivos",search){search=it}
+                        Field("Carpeta de destino · vacía para ver todo",folder){folder=it}
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            FilterChip(folder.isEmpty() && !favorites,{folder="";favorites=false},{Text("Todo")})
+                            FilterChip(favorites,{favorites=!favorites},{Text("★ Favoritos")})
+                            entries.map{it.folder}.distinct().filter{it.isNotBlank()}.forEach { f ->
+                                FilterChip(folder==f,{folder=f},{Text(f)})
+                            }
+                        }
+                        val visible=entries.filter { it.name.contains(search,true) && (!favorites || it.uid in stars) &&
+                            (folder.isBlank() || it.folder==folder.trim()) }
+                        LazyColumn {
+                            if(visible.isEmpty()) item { Text("Sin archivos aquí. Sube documentos o sincroniza tu bóveda.",Modifier.padding(vertical=18.dp)) }
+                            items(visible,key={it.id}) { e ->
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f).padding(vertical=12.dp)) {
+                                        Text(e.name,fontWeight=FontWeight.Medium,maxLines=2)
+                                        Text(Formatter.formatShortFileSize(this@Main,e.size)+" · "+e.folder.ifBlank{"Raíz"}+
+                                            (if((sizes[e.hash]?:0)>1) " · Duplicado" else ""),fontSize=12.sp)
+                                    }
+                                    TextButton(onClick={vault.star(e)}){Text(if(e.uid in stars) "★" else "☆",fontSize=22.sp)}
+                                    TextButton(enabled=!busy,onClick={selected=e;save.launch(e.name)}){Text("Guardar")}
+                                    TextButton(enabled=!busy,onClick={pending=e}){Text("Borrar",color=MaterialTheme.colorScheme.error)}
+                                }
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                    1 -> {
+                        Text(progress)
+                        if(busy && !paused) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if(busy) OutlinedButton(onClick={vault.paused.value=!paused}){ Text(if(paused) "Reanudar" else "Pausar tras el bloque") }
+                        TextButton(onClick={app.stop()}){Text("Cancelar transferencias")}
+                        Text("Las subidas interrumpidas se pueden reanudar al elegir el mismo archivo y carpeta.",fontSize=14.sp)
+                    }
+                    else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        Text("Mensajes guardados · Telegram")
+                        Text("Los nombres y contenidos se cifran antes de subirlos. Conserva otra copia de los documentos importantes.")
+                        OutlinedButton(onClick={
+                            verify {
+                                unlocked=true
+                                app.pin.value=!pin
+                                app.secrets.put("bio",if(pin) "no" else "yes")
+                            }
+                        }){Text(if(pin) "Desactivar biometría" else "Activar biometría")}
+                        OutlinedButton(onClick={show=!show}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
+                        if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
+                        TextButton(enabled=!busy,onClick={logout=true}){Text("Cerrar sesión y borrar datos locales")}
+                    }
+                }
+            }
+            if(busy && tab!=1) Text(progress,Modifier.clickable{tab=1}.padding(8.dp))
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                tabs.forEachIndexed { i,title ->
+                    TextButton(onClick={tab=i;show=false}) {Text(title,fontWeight=if(tab==i) FontWeight.Bold else FontWeight.Normal,
+                        color=if(tab==i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)}
+                }
+            }
+        }
+        if(logout || pending!=null) AlertDialog(onDismissRequest={logout=false;pending=null},
+            title={Text(if(logout) "¿Guardaste tu clave?" else "¿Eliminar de Telegram?")},
+            text={Text(if(logout) "Se borrarán tus credenciales, sesión e índice local. Necesitarás tu clave para restaurar." else "Se eliminará ${pending?.name} y sus bloques de Mensajes guardados. Es irreversible.")},
+            confirmButton={TextButton(onClick={
+                if(logout) app.signOut() else pending?.let { app.task("Borrar"){ delete(it) } }
+                logout=false;pending=null
+            }){Text("Confirmar")}},
+            dismissButton={TextButton(onClick={logout=false;pending=null}){Text("Cancelar")}})
+    }
+}
