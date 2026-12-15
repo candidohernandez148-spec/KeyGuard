@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.List
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -198,7 +199,7 @@ class Main:FragmentActivity() {
         }
         var sort by remember { mutableIntStateOf(0) }
         val tabs=listOf("Archivos","Transferencias","Ajustes","Fotos","Colecciones")
-        val routes=listOf(3 to Icons.Default.Home,4 to Icons.Default.Favorite,0 to Icons.Default.List,2 to Icons.Default.Settings)
+        val routes=listOf(3 to Icons.Default.Home,4 to Icons.Default.Favorite,0 to Icons.AutoMirrored.Filled.List,2 to Icons.Default.Settings)
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Text(tabs[tab],style=MaterialTheme.typography.headlineMedium)
@@ -350,6 +351,7 @@ class Main:FragmentActivity() {
                         }){Text(if(pin) "Desactivar biometría" else "Activar biometría")}
                         OutlinedButton(onClick={show=!show}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
+                        Text("NexaDrive 0.2.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={logout=true}){Text("Cerrar sesión y borrar datos locales")}
                     }
                 }

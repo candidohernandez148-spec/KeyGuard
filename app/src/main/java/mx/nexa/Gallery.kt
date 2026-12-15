@@ -87,7 +87,7 @@ private fun Player(uri:Uri) {
 }
 
 @Composable
-private fun Viewer(app:Drive,tile:Tile,close:()->Unit) {
+private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,close:()->Unit) {
     val context=LocalContext.current
     var uri by remember { mutableStateOf(tile.local?.uri) }
     var failure by remember { mutableStateOf(false) }
@@ -134,6 +134,10 @@ private fun Viewer(app:Drive,tile:Tile,close:()->Unit) {
                     }
                 }
             }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                TextButton(enabled=previous!=null,onClick={previous?.invoke()}) {Text("‹ Anterior",color=if(previous!=null) Color.White else Color.Gray)}
+                TextButton(enabled=next!=null,onClick={next?.invoke()}) {Text("Siguiente ›",color=if(next!=null) Color.White else Color.Gray)}
+            }
         }
     }
 }
@@ -168,6 +172,7 @@ fun Gallery(app:Drive,collections:Boolean,unlock:(()->Unit)->Unit,openFiles:(Str
     DisposableEffect(context) {
         val life=(context as? LifecycleOwner)?.lifecycle
         val observer=LifecycleEventObserver { _,event->
+            if(event==Lifecycle.Event.ON_RESUME) refresh++
             if(event==Lifecycle.Event.ON_STOP) {
                 privateOpen=false
                 viewer=null
@@ -180,9 +185,9 @@ fun Gallery(app:Drive,collections:Boolean,unlock:(()->Unit)->Unit,openFiles:(Str
     }
     val combined=remember(entries,local) {
         val media=entries.filter { GalleryRules.media(it.mime) }
-        val bySource=media.filter { it.source.isNotEmpty() }.associateBy { it.source }
+        val bySource=media.asReversed().filter { it.source.isNotEmpty() }.associateBy { it.source }
         val stamps=local.map { it.stamp }.toHashSet()
-        (local.map { Tile(it,bySource[it.stamp]) } + media.filter { it.source !in stamps }.map { Tile(null,it) })
+        (local.map { Tile(it,bySource[it.stamp]) } + media.filter { it.source !in stamps || bySource[it.source]?.id!=it.id }.map { Tile(null,it) })
             .sortedByDescending { it.date }
     }
     val visible=remember(combined,section,stars,privateOpen) {
@@ -193,11 +198,11 @@ fun Gallery(app:Drive,collections:Boolean,unlock:(()->Unit)->Unit,openFiles:(Str
                 "Privada" -> privateOpen && e?.privateItem==true && e.trashed==0L
                 "Papelera" -> e!=null && !e.privateItem && e.trashed>0
                 else -> e?.privateItem!=true && (e?.trashed ?: 0L)==0L && when(section) {
-                    "Favoritos" -> e?.uid in stars
+                    "Favoritos" -> e!=null && e.uid in stars
                     "Videos" -> t.video
                     "Nube" -> e!=null
                     "Sin copia" -> e==null
-                    "Duplicados" -> (duplicates[e?.hash] ?: 0)>1
+                    "Duplicados" -> e!=null && (duplicates[e.hash] ?: 0)>1
                     else -> true
                 }
             }
@@ -226,6 +231,10 @@ fun Gallery(app:Drive,collections:Boolean,unlock:(()->Unit)->Unit,openFiles:(Str
         }
         if(!collections && !allowed) {
             OutlinedButton(onClick={permission.launch(photoPermissions())}) { Text("Mostrar fotos y videos del teléfono") }
+        } else if(!collections && Build.VERSION.SDK_INT>=34 &&
+            context.checkSelfPermission(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)==android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            context.checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            TextButton(onClick={permission.launch(photoPermissions())}) { Text("Ampliar selección del teléfono") }
         }
         if(bin) Text("Se eliminan tras 30 días al sincronizar. Puedes restaurarlas antes.",fontSize=13.sp)
         if(selected.isEmpty()) {
@@ -294,7 +303,15 @@ fun Gallery(app:Drive,collections:Boolean,unlock:(()->Unit)->Unit,openFiles:(Str
             }
         }
     }
-    viewer?.let { Viewer(app,it){viewer=null} }
+    viewer?.let { tile ->
+        val pos=tiles.indexOfFirst { it.key==tile.key }
+        key(tile.key) {
+            Viewer(app,tile,
+                if(pos>0) ({ viewer=tiles[pos-1] }) else null,
+                if(pos>=0 && pos<tiles.lastIndex) ({ viewer=tiles[pos+1] }) else null
+            ) { viewer=null }
+        }
+    }
     if(action.isNotEmpty()) {
         val editing=action=="Renombrar" || action=="Álbum"
         AlertDialog(onDismissRequest={action=""},title={Text("$action · ${selected.size}")},text={
@@ -329,6 +346,8 @@ fun Gallery(app:Drive,collections:Boolean,unlock:(()->Unit)->Unit,openFiles:(Str
                     }
                 }
                 if(operation=="Liberar espacio" && Build.VERSION.SDK_INT>=30) {
+                    check(context.canReadGallery())
+                    check(target.all { row -> entries.any { it.id==row.cloud?.id && it.trashed==0L } })
                     val request=MediaStore.createDeleteRequest(ctx.contentResolver,target.map { requireNotNull(it.local).uri })
                     withContext(Dispatchers.Main) { deleteLocal.launch(IntentSenderRequest.Builder(request.intentSender).build()) }
                 }

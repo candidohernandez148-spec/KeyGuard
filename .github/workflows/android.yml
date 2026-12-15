@@ -55,7 +55,7 @@ jobs:
           for lib in libtdjsonjava.so libnexa.so; do
             unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/$lib"
           done
-          (cd "$(dirname "$apk")" && sha256sum app-debug.apk > SHA256SUMS)
+          (cd "$(dirname "$apk")" && sha256sum app-release-unsigned.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: NexaDrive-arm64-unsigned
