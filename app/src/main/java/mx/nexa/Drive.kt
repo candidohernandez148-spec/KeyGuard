@@ -47,7 +47,7 @@ class Drive:Application() {
     }
     fun configure(id:String,hash:String)=act {
         val api=id.trim().toIntOrNull()
-        require(api!=null && api>0 && Regex("[0-9a-fA-F]{32}").matches(hash.trim())) { "Verifica el ID y los 32 caracteres del hash" }
+        require(api!=null && Rules.valid(id,hash)) { "Verifica el ID y los 32 caracteres del hash" }
         val cfg=json("id" to api,"hash" to hash.trim(),"db" to randomKey().b64())
         secrets.put("config",cfg.toString())
         td.start(cfg)
@@ -76,11 +76,14 @@ class Drive:Application() {
     }
     fun refresh()=task("Sincronizar"){ sync() }
     fun schedule(uri:Uri,folder:String) {
-        val data=workDataOf("uri" to uri.toString(),"folder" to folder,"owner" to td.owner)
+        val path=json("uri" to uri.toString(),"folder" to folder,"owner" to td.owner).toString()
+        val token="work-"+java.security.MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).b64()
+        secrets.put(token,path)
+        val data=workDataOf("task" to token)
         val req=OneTimeWorkRequestBuilder<Upload>().setInputData(data)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .addTag("uploads").build()
-        WorkManager.getInstance(this).enqueueUniqueWork("upload-$uri-$folder",ExistingWorkPolicy.KEEP,req)
+        WorkManager.getInstance(this).enqueueUniqueWork(token,ExistingWorkPolicy.KEEP,req)
         if(!vault.busy.value) vault.progress.value="En cola"
     }
     fun stop() {
@@ -93,7 +96,11 @@ class Drive:Application() {
         backups(null)
         ready.value=false
         pin.value=false
-        td.logout()
+        try { td.logout() } catch(e:Exception) {
+            pin.value=secrets.read("bio")=="yes"
+            ready.value=td.stage.value=="Listo" && secrets.read("key")!=null
+            throw e
+        }
     }
 }
 class Upload(context:Context,params:WorkerParameters):CoroutineWorker(context,params) {
@@ -101,9 +108,13 @@ class Upload(context:Context,params:WorkerParameters):CoroutineWorker(context,pa
         val app=applicationContext as Drive
         try {
             withTimeout(60000) { app.ready.first { it } }
-            if(app.td.owner!=inputData.getLong("owner",0)) return@withContext Result.failure()
-            val uri=Uri.parse(inputData.getString("uri"))
-            app.vault.runTask("Subida") { check(app.td.owner==inputData.getLong("owner",0)); app.vault.upload(uri,inputData.getString("folder").orEmpty()) }
+            val token=requireNotNull(inputData.getString("task"))
+            val path=JSONObject(requireNotNull(app.secrets.read(token)))
+            val owner=path.getLong("owner")
+            if(app.td.owner!=owner) return@withContext Result.failure()
+            val uri=Uri.parse(path.getString("uri"))
+            app.vault.runTask("Subida") { check(app.td.owner==owner); app.vault.upload(uri,path.getString("folder")) }
+            app.secrets.remove(token)
             Result.success()
         } catch(e:Exception) {
             if(e is CancellationException && e !is TimeoutCancellationException) throw e

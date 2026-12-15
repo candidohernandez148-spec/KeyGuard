@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.io.File
 
 fun obj(type:String,vararg fields:Pair<String,Any>) = json("@type" to type,*fields)
+class MessageMissing:IllegalStateException("Falta un mensaje en Telegram")
 class Telegram(private val ctx:Context,private val store:Secure,private val scope:CoroutineScope) {
     val stage=MutableStateFlow("Configurar API")
     val error=MutableStateFlow("")
@@ -67,6 +68,7 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
             val result=withTimeout(300000){ d.await() }
             if(result.optString("@type")=="error") {
                 val code=result.optInt("code")
+                if(code==404 && q.optString("@type")=="getMessage") throw MessageMissing()
                 error(when(code) {
                     429 -> "Demasiados intentos. Espera antes de continuar."
                     401 -> "Sesión no autorizada"
@@ -107,8 +109,9 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
             }
             "authorizationStateLoggingOut","authorizationStateClosing" -> stage.value="Cerrando"
             "authorizationStateClosed" -> {
+                val wipe=closing || owner!=0L
                 owner=0
-                if(closing) {
+                if(wipe) {
                     File(ctx.noBackupFilesDir,"td").deleteRecursively()
                     File(ctx.cacheDir,"td").deleteRecursively()
                     store.clear()

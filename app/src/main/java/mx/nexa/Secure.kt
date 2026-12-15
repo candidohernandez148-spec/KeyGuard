@@ -41,5 +41,6 @@ class Secure(ctx:Context) {
         c.updateAAD(name.toByteArray())
         return c.doFinal(data,12,data.size-12).decodeToString()
     }
+    @Synchronized fun remove(name:String) { check(prefs.edit().remove(name).commit()) }
     fun clear() { check(prefs.edit().clear().commit()) }
 }

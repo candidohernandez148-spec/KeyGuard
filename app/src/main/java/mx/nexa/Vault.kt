@@ -13,9 +13,9 @@ import java.util.UUID
 
 private const val CHUNK=8*1024*1024
 private const val INDEX="NX1/index"
-private fun part(uid:String,n:Int)="NX1/$uid/$n"
+
 data class Entry(val id:Long,val meta:JSONObject) {
-    val name=meta.getString("name")
+    val name=Rules.safeName(meta.getString("name"))
     val folder=meta.getString("folder")
     val size=meta.getLong("size")
     val uid=meta.getString("uid")
@@ -119,6 +119,10 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         val resume=previous?.optJSONArray("checks")
         val checks=JSONArray()
         val token=previous?.getString("uid") ?: uid
+        if(entries.value.any { it.uid==token }) {
+            store.remove(stamp)
+            return
+        }
         requireNotNull(cr.openInputStream(uri)).use { input ->
             val buf=ByteArray(CHUNK)
             while(true) {
@@ -136,7 +140,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
                 val i=parts.length()
                 progress.value="Subiendo · bloque ${i+1}"
                 val id=if(resume?.optString(i)==hash) previous!!.getJSONArray("parts").getLong(i)
-                    else push(block,part(token,i))
+                    else push(block,Rules.part(token,i))
                 parts.put(id)
                 checks.put(hash)
                 size+=n
@@ -146,7 +150,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         val hash=digest.digest().b64()
         commit(json("name" to name,"folder" to folder,"size" to size,"uid" to token,"parts" to parts,
             "sha" to hash,"mime" to (cr.getType(uri) ?: "application/octet-stream")))
-        store.put(stamp,"{}")
+        store.remove(stamp)
     }
     suspend fun download(e:Entry,uri:Uri) {
         val digest=MessageDigest.getInstance("SHA-256")
@@ -157,7 +161,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
                 for(i in 0 until e.parts.length()) {
                     checkpoint()
                     progress.value="Descargando · ${i+1} de ${e.parts.length()}"
-                    val tag=part(e.uid,i)
+                    val tag=Rules.part(e.uid,i)
                     val encrypted=td.read(td.message(e.parts.getLong(i)),tag)
                     val block=Engine.transform(key,encrypted,tag.toByteArray(),true)
                     digest.update(block)
@@ -172,11 +176,15 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         }
     }
     suspend fun delete(e:Entry) {
+        check(entries.value.any { it.id==e.id && it.uid==e.uid })
+        val actual=td.read(td.message(e.id),INDEX)
+        val verified=JSONObject(Engine.transform(key,actual,INDEX.toByteArray(),true).decodeToString())
+        check(verified.getString("uid")==e.uid && verified.getJSONArray("parts").toString()==e.parts.toString())
         val ids=mutableListOf<Long>()
         for(i in 0 until e.parts.length()) {
             val id=e.parts.getLong(i)
-            val c=td.message(id).getJSONObject("content")
-            require(c.optJSONObject("caption")?.optString("text")==part(e.uid,i))
+            val c=try { td.message(id).getJSONObject("content") } catch(_:MessageMissing) { continue }
+            require(c.optJSONObject("caption")?.optString("text")==Rules.part(e.uid,i))
             ids.add(id)
         }
         ids.add(e.id)

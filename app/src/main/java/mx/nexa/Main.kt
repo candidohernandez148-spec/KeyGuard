@@ -150,10 +150,19 @@ class Main:FragmentActivity() {
             }
             if(uris.isNotEmpty()) tab=1
         }
+        var savedUri by remember { mutableStateOf<Uri?>(null) }
+        var mime by remember { mutableStateOf("application/octet-stream") }
         val save=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")){ uri ->
             val e=selected
             if(uri!=null && e!=null) {
-                app.task("Descarga"){download(e,uri)}
+                savedUri=null
+                app.task("Descarga"){
+                    download(e,uri)
+                    withContext(Dispatchers.Main) {
+                        mime=e.meta.optString("mime","application/octet-stream")
+                        savedUri=uri
+                    }
+                }
                 tab=1
             }
         }
@@ -182,8 +191,7 @@ class Main:FragmentActivity() {
                                 FilterChip(folder==f,{folder=f},{Text(f)})
                             }
                         }
-                        val visible=entries.filter { it.name.contains(search,true) && (!favorites || it.uid in stars) &&
-                            (folder.isBlank() || it.folder==folder.trim()) }
+                        val visible=entries.filter { Rules.matches(search,folder,it.name,it.folder,favorites,it.uid in stars) }
                         LazyColumn {
                             if(visible.isEmpty()) item { Text("Sin archivos aquí. Sube documentos o sincroniza tu bóveda.",Modifier.padding(vertical=18.dp)) }
                             items(visible,key={it.id}) { e ->
@@ -203,6 +211,14 @@ class Main:FragmentActivity() {
                     }
                     1 -> {
                         Text(progress)
+                        savedUri?.let { uri ->
+                            Button(onClick={
+                                val open=Intent(Intent.ACTION_VIEW).setDataAndType(uri,mime)
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                runCatching { startActivity(Intent.createChooser(open,"Abrir archivo")) }
+                                    .onFailure { app.td.error.value="No hay una app para este tipo de archivo" }
+                            }) { Text("Abrir copia verificada") }
+                        }
                         if(busy && !paused) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(busy) OutlinedButton(onClick={vault.paused.value=!paused}){ Text(if(paused) "Reanudar" else "Pausar tras el bloque") }
                         TextButton(onClick={app.stop()}){Text("Cancelar transferencias")}

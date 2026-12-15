@@ -21,4 +21,6 @@ jobs:
           ref=$(sed -n 's/^revision=//p' tdlib.sh)
           curl -fsSL "https://raw.githubusercontent.com/tdlib/td/$ref/example/java/org/drinkless/tdlib/JsonClient.java" -o app/src/main/java/org/drinkless/tdlib/JsonClient.java
           cargo test --locked --manifest-path engine/Cargo.toml
+          cargo build --locked --manifest-path engine/Cargo.toml
+          export LD_LIBRARY_PATH="$PWD/engine/target/debug:${LD_LIBRARY_PATH:-}" NEXA_HOST_TESTS=1
           gradle :app:testDebugUnitTest :app:compileDebugKotlin

@@ -23,8 +23,20 @@ En Actions abre una ejecución correcta de Android para el último commit y desc
 
 Los bloques de 8 MiB se comprimen con Zstd si se reduce el tamaño y se cifran con AES-256-GCM, nonce aleatorio y contexto de archivo y posición. Cada manifiesto cifrado contiene nombre, carpeta, tamaño, referencias y SHA-256. El índice local y los favoritos usan preferencias cifradas con Android Keystore. La biometría bloquea la interfaz, no los trabajos en segundo plano.
 
-Telegram puede observar horarios, tamaño, número de mensajes y etiquetas. No borres ni edites los mensajes NX1 desde Telegram. Las operaciones no son atómicas. Las interrupciones pueden dejar bloques huérfanos y una descarga interrumpida puede dejar un destino vacío. La pausa se aplica entre bloques. Los favoritos son locales. Desde Ajustes puedes buscar un canal privado propio y activar respaldos diarios en una red sin límite de datos. Se usa la fecha de modificación y tamaño del archivo para detectar cambios. No se incluyen subcarpetas. Los favoritos son locales. Guarda una copia independiente y revisa las condiciones de la API antes de distribuir una aplicación.
+Telegram puede observar horarios, tamaño, número de mensajes y etiquetas. No borres ni edites los mensajes NX1 desde Telegram. Las operaciones no son atómicas. Las interrupciones pueden dejar bloques huérfanos y una descarga interrumpida puede dejar un destino vacío. La pausa se aplica entre bloques. Desde Ajustes puedes buscar un canal privado propio y activar respaldos diarios en una red sin límite de datos. Se usa la fecha de modificación y tamaño del archivo para detectar cambios. No se incluyen subcarpetas. Los favoritos son locales. Guarda una copia independiente y revisa las condiciones de la API antes de distribuir una aplicación.
 
 ## Dependencias
 
 TDLib 1.8.72, código oficial https://github.com/tdlib/td bajo Boost Software License 1.0. OpenSSL bajo Apache 2.0. Consulta tdlib.sh para la revisión y versiones. El APK es experimental y no tiene auditoría de seguridad.
+
+## Verificación
+
+El flujo «Verificar código Android y Rust» compila la interfaz Java de la revisión fijada de TDLib, ejecuta las pruebas Rust y comprueba desde Kotlin en Linux que JNI cifra, autentica y reconstruye los bloques. El flujo Android genera el APK ARM64 con las bibliotecas nativas reales. Las pruebas automáticas no acceden a cuentas. Para abrir contenido multimedia, pulsa Guardar y después Abrir copia verificada para elegir una aplicación local. La copia exportada queda descifrada en la ubicación elegida.
+
+### Prueba manual en un dispositivo
+
+- Comprueba el rechazo de un hash mal formado y el inicio con una cuenta de prueba. Nunca registres sus credenciales o códigos.
+- Respalda un documento vacío, uno de 8 MiB y otro de más de 8 MiB. Interrumpe la red, reanuda y compara los tres SHA-256.
+- Configura un segundo dispositivo con la misma clave. Busca la carpeta, descarga un archivo y revisa el resultado. Comprueba que una clave ajena no lo abra.
+- Prueba selección de un canal privado propio, denegación de permisos y cancelación de respaldo. Verifica que no se modifican mensajes ajenos a NexaDrive.
+- Prueba cierre de sesión y recuperación antes de considerar su uso diario.
