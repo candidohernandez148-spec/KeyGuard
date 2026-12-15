@@ -18,7 +18,10 @@ object ChannelSearch {
         for (server in listOf(false,true)) {
             if(server && (term.isEmpty() || ids.size>=LIMIT)) break
             try {
-                ids.addAll(search(term,server).filter { it<0 }.take(LIMIT))
+                for(id in search(term,server)) {
+                    if(id<0) ids.add(id)
+                    if(ids.size==LIMIT) break
+                }
                 completed=true
             } catch(cancel:CancellationException) { throw cancel }
               catch(e:Exception) { failed=e }
