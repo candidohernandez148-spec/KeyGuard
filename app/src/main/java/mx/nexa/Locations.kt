@@ -24,7 +24,22 @@ suspend fun Telegram.channel(id:Long):Destination {
     return Destination(id,chat.getString("title").take(120))
 }
 
+suspend fun Telegram.fromInvite(raw:String):Destination {
+    val info=call(obj("checkChatInviteLink","invite_link" to Invite.normalize(raw)))
+    val id=Invite.channelId(info.optLong("chat_id"),info.optJSONObject("type")?.optString("@type").orEmpty(),
+        info.optBoolean("is_public"))
+    return channel(id)
+}
+
 suspend fun Telegram.channels(query:String):List<Destination> {
+    // A fresh TDLib session may have no chats in its local index yet.
+    for(list in listOf("chatListMain","chatListArchive")) {
+        withTimeoutOrNull(3500) {
+            try { call(obj("loadChats","chat_list" to obj(list),"limit" to 80)) }
+            catch(cancel:CancellationException) { throw cancel }
+            catch(_:IllegalStateException) { /* Continue with the available index. */ }
+        }
+    }
     return ChannelSearch.find(query, { term,server ->
         val chats=call(obj(if(server) "searchChatsOnServer" else "searchChats",
             "query" to term, "type_filter" to obj("searchChatTypeFilterChannel"),

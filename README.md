@@ -41,8 +41,10 @@ El flujo «Verificar código Android y Rust» compila la interfaz Java de la rev
 - Prueba selección de un canal privado propio, denegación de permisos y cancelación de respaldo. Verifica que no se modifican mensajes ajenos a NexaDrive.
 - Prueba cierre de sesión y recuperación antes de considerar su uso diario.
 
-### Diagnóstico de canales 0.1.1
+### NexaDrive 0.1.2
 
-El APK de Actions utiliza la opción Gradle -Pcanal y el identificador mx.nexa.drive.canal. Se instala en paralelo bajo el nombre NexaDrive Canal para conservar la sesión y la clave de la primera instalación. Esa segunda instalación requiere autenticación propia. Para acceder a la misma bóveda elige «Tengo una clave» y usa la clave original. No compartas las credenciales ni la clave.
+La compilación de prueba de Actions usa -PparallelInstall para poder instalarse junto a versiones anteriores sin borrar datos. El nombre visible es NexaDrive. Si usas otra instalación, inicia sesión con la cuenta propietaria del canal y recupera tu bóveda con la clave original.
 
-En Ajustes busca por título y toca el canal que administras como propietario. Al elegirlo se carga solo el índice local. Sincronizar consulta el historial por separado. Si el proceso se interrumpe durante la búsqueda o selección, la aplicación intenta mostrar al volver a abrirla un código de etapa y motivo del sistema, sin guardar el nombre ni la consulta.
+En Ajustes abre Por enlace, pega la invitación privada completa y pulsa Verificar enlace. La consulta se hace con checkChatInviteLink de TDLib. La app no se une a canales ni envía solicitudes de acceso. Solo acepta canales privados propios sin grupo vinculado ni eliminación automática. Toca el título verificado para guardar el destino. El enlace no se guarda en preferencias. Pulsa Sincronizar para recuperar archivos de NexaDrive que ya existan en ese destino. Los archivos de otros destinos no se trasladan automáticamente.
+
+Si el respaldo diario está activo, desactívalo antes de seleccionar un nuevo destino. Después puedes reactivarlo. Para buscar por título usa Por nombre.

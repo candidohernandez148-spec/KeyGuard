@@ -126,6 +126,8 @@ class Main:FragmentActivity() {
         val finding by app.finding.collectAsState()
         val notice by app.notice.collectAsState()
         var channelName by remember { mutableStateOf("") }
+        var invite by remember { mutableStateOf("") }
+        var manual by remember { mutableStateOf(true) }
         var backup by remember { mutableStateOf(!app.secrets.read("directory").isNullOrBlank()) }
         val directory=rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
             if(uri!=null) {
@@ -230,13 +232,21 @@ class Main:FragmentActivity() {
                     }
                     else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Text("Telegram · $location",fontWeight=FontWeight.Bold)
-                        Field("Título del canal privado",channelName){channelName=it}
-                        OutlinedButton(enabled=!busy && !backup && !finding,onClick={
-                            app.findChannels(channelName)
-                        }){ Text(if(finding) "Buscando…" else "Buscar canal") }
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            FilterChip(manual,{manual=true;channelName=""},{Text("Por enlace")},enabled=!finding)
+                            FilterChip(!manual,{manual=false;invite=""},{Text("Por nombre")},enabled=!finding)
+                        }
+                        if(manual) Field("Enlace privado de Telegram",invite,true){invite=it}
+                        else Field("Título del canal privado",channelName){channelName=it}
+                        if(backup) Text("Desactiva el respaldo diario para cambiar de destino.")
+                        Button(enabled=!busy && !backup && !finding && (!manual || invite.isNotBlank()),onClick={
+                            app.findChannels(if(manual) invite else channelName,manual)
+                            invite=""
+                            channelName=""
+                        }){ Text(when { finding -> "Consultando…"; manual -> "Verificar enlace"; else -> "Buscar canal" }) }
                         if(finding) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(notice.isNotBlank()) Text(notice)
-                        val options=listOf(Destination(app.td.saved,"Mensajes guardados"))+choices
+                        val options=choices+Destination(app.td.saved,"Mensajes guardados")
                         options.forEach { loc ->
                             TextButton(enabled=!busy && !backup && !finding && loc.id!=app.td.owner,onClick={
                                 app.select(loc)
@@ -264,7 +274,7 @@ class Main:FragmentActivity() {
             if(busy && tab!=1) Text(progress,Modifier.clickable{tab=1}.padding(8.dp))
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                 tabs.forEachIndexed { i,title ->
-                    TextButton(onClick={tab=i;show=false}) {Text(title,fontWeight=if(tab==i) FontWeight.Bold else FontWeight.Normal,
+                    TextButton(onClick={tab=i;show=false;invite=""}) {Text(title,fontWeight=if(tab==i) FontWeight.Bold else FontWeight.Normal,
                         color=if(tab==i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)}
                 }
             }

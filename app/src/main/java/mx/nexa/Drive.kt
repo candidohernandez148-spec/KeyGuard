@@ -79,19 +79,24 @@ class Drive:Application() {
         if(job?.isActive==true || vault.busy.value) return
         job=act { vault.runTask(label) { vault.block() } }
     }
-    fun findChannels(query:String) {
+    fun findChannels(query:String,byLink:Boolean=false) {
+        val manual=byLink || query.trim().contains("t.me/",ignoreCase=true)
         if(!finding.compareAndSet(false,true)) return
         destinations.value=emptyList()
         notice.value=""
         search=act {
             try {
-                exits.mark("BUSCAR")
-                val list=withTimeout(25000) { td.channels(query) }
+                exits.mark(if(manual) "ENLACE" else "BUSCAR")
+                val list=withTimeout(30000) {
+                    if(manual) listOf(td.fromInvite(query)) else td.channels(query)
+                }
                 destinations.value=list
-                if(list.isEmpty()) notice.value="No se encontró un canal privado propio. Busca por título y revisa el borrado automático y los grupos vinculados."
+                if(manual) notice.value=if(list.single().id==td.owner) "Este canal ya es tu destino." else "Enlace verificado. Toca el nombre para usar el canal."
+                else if(list.isEmpty()) notice.value="No se encontró un canal privado propio. Busca por título y revisa el borrado automático y los grupos vinculados."
             } catch(timeout:TimeoutCancellationException) {
                 notice.value="La búsqueda tardó demasiado. Intenta de nuevo."
             } catch(cancel:CancellationException) { throw cancel }
+              catch(e:IllegalArgumentException) { notice.value=if(manual) e.message ?: "Invitación no válida." else "No se pudo buscar el canal." }
               catch(e:Exception) { notice.value="No se pudo consultar Telegram. Reintenta. · BUSCAR-"+e.javaClass.simpleName }
             finally { exits.clear(); finding.value=false }
         }

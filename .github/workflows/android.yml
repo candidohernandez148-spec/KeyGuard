@@ -45,10 +45,12 @@ jobs:
       - if: hashFiles('app/src/main/AndroidManifest.xml') != ''
         run: |
           cargo test --locked --manifest-path engine/Cargo.toml
-          gradle -Pcanal :app:testDebugUnitTest :app:assembleDebug
+          gradle -PparallelInstall :app:testDebugUnitTest :app:assembleDebug
           apk=app/build/outputs/apk/debug/app-debug.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" > /tmp/nexa-badging.txt
+          grep -Fx "application-label:'NexaDrive'" /tmp/nexa-badging.txt
           "$tools/zipalign" -c -P 16 4 "$apk"
           for lib in libtdjsonjava.so libnexa.so; do
             unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/$lib"
@@ -57,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: hashFiles('app/build/outputs/apk/debug/app-debug.apk') != ''
         with:
-          name: NexaDrive-Canal-arm64
+          name: NexaDrive-arm64
           if-no-files-found: error
           path: |
             app/build/outputs/apk/debug/app-debug.apk
