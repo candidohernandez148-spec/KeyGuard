@@ -90,7 +90,7 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
                 "use_file_database" to true,"use_chat_info_database" to true,"use_message_database" to true,
                 "api_id" to cfg.getInt("id"),"api_hash" to cfg.getString("hash"),
                 "system_language_code" to "es","device_model" to android.os.Build.MODEL,
-                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.1.3"))
+                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.2.0"))
             "authorizationStateWaitPhoneNumber" -> stage.value="Teléfono"
             "authorizationStateWaitCode" -> stage.value="Código"
             "authorizationStateWaitPassword" -> stage.value="Contraseña 2FA"
@@ -152,9 +152,15 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
         try { call(obj(if(owner==0L) "close" else "logOut")) }
         catch(e:Exception) { closing=false;throw e }
     }
-    suspend fun send(file:File,tag:String):Long {
+    suspend fun send(file:File,tag:String,replace:Long?=null):Long {
         val doc=obj("inputDocument","document" to obj("inputFileLocal","path" to file.path),"disable_content_type_detection" to true)
         val input=obj("inputMessageDocument","document" to doc,"caption" to obj("formattedText","text" to tag))
+        if(replace!=null) {
+            val edited=call(obj("editMessageMedia","chat_id" to owner,"message_id" to replace,
+                "input_message_content" to input))
+            check(edited.getLong("id")==replace)
+            return replace
+        }
         val reply=call(obj("sendMessage","chat_id" to owner,"input_message_content" to input))
         val id=reply.getLong("id")
         if(reply.isNull("sending_state")) return id

@@ -45,10 +45,10 @@ jobs:
       - if: hashFiles('app/src/main/AndroidManifest.xml') != ''
         run: |
           cargo test --locked --manifest-path engine/Cargo.toml
-          gradle -PparallelInstall :app:testDebugUnitTest :app:assembleDebug
-          apk=app/build/outputs/apk/debug/app-debug.apk
+          gradle :app:testDebugUnitTest :app:assembleRelease
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
-          "$tools/apksigner" verify --verbose "$apk"
+          test -s "$apk"
           "$tools/aapt" dump badging "$apk" > /tmp/nexa-badging.txt
           grep -Fx "application-label:'NexaDrive'" /tmp/nexa-badging.txt
           "$tools/zipalign" -c -P 16 4 "$apk"
@@ -57,10 +57,46 @@ jobs:
           done
           (cd "$(dirname "$apk")" && sha256sum app-debug.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
-        if: hashFiles('app/build/outputs/apk/debug/app-debug.apk') != ''
         with:
-          name: NexaDrive-arm64
+          name: NexaDrive-arm64-unsigned
           if-no-files-found: error
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/debug/SHA256SUMS
+            app/build/outputs/apk/release/app-release-unsigned.apk
+            app/build/outputs/apk/release/SHA256SUMS
+  install:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NexaDrive-arm64-unsigned
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Preparar copia de prueba con firma temporal
+        run: |
+          sha256sum -c SHA256SUMS
+          tools="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          export PASS=$(openssl rand -hex 24)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/check.p12" -storepass:env PASS -keyalg RSA -alias test -dname CN=Emulator -validity 2
+          "$tools" sign --ks "$RUNNER_TEMP/check.p12" --ks-pass env:PASS --out check.apk app-release-unsigned.apk
+          "$tools" verify check.apk
+          sudo chmod 666 /dev/kvm
+      - name: Instalar y abrir en Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          script: |
+            adb shell getprop ro.product.cpu.abilist
+            adb install --no-streaming check.apk
+            adb shell am start -W -n mx.nexa.drive.android/mx.nexa.Main
+            sleep 6
+            adb shell pidof mx.nexa.drive.android
+            adb shell uiautomator dump /sdcard/state.xml
+            adb shell cat /sdcard/state.xml | grep -q 'API ID'

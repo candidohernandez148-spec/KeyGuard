@@ -20,6 +20,11 @@ data class Entry(val id:Long,val meta:JSONObject) {
     val size=meta.getLong("size")
     val uid=meta.getString("uid")
     val hash=meta.getString("sha")
+    val mime=meta.optString("mime","application/octet-stream")
+    val date=meta.optLong("date")
+    val source=meta.optString("source")
+    val privateItem=meta.optBoolean("private")
+    val trashed=meta.optLong("trash")
     val parts=meta.getJSONArray("parts")
 }
 class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
@@ -31,6 +36,18 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
     private val mutex=Mutex()
     private val key get()=requireNotNull(store.read("key")).bytes()
     private val index get()="index-${td.owner}"
+    private fun thumbFile(uid:String)=File(ctx.noBackupFilesDir,"thumb-"+MessageDigest.getInstance("SHA-256").digest(uid.toByteArray()).b64().replace('/','_'))
+    private fun unpack(id:Long,meta:JSONObject):Entry {
+        val thumbnail=meta.remove("thumb") as? String
+        val e=Entry(id,meta)
+        if(!thumbnail.isNullOrEmpty()) runCatching {
+            thumbFile(e.uid).writeBytes(Engine.transform(key,thumbnail.bytes(),("preview/"+e.uid).toByteArray(),false))
+        }
+        return e
+    }
+    fun thumbnail(e:Entry):ByteArray?=runCatching {
+        Engine.transform(key,thumbFile(e.uid).readBytes(),("preview/"+e.uid).toByteArray(),true)
+    }.getOrNull()
     private fun save(list:List<Entry>) {
         val cache=JSONObject()
         list.forEach { cache.put(it.id.toString(),it.meta) }
@@ -87,12 +104,17 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
             if(c.optString("@type")!="messageDocument" || c.optJSONObject("caption")?.optString("text")!=INDEX ||
                 !msg.isNull("sending_state")) return@visit
             val local=known[id]
-            if(local!=null) { recovered[id]=local; return@visit }
+            val version=msg.optLong("edit_date")
+            val fileKey=c.optJSONObject("document")?.optJSONObject("document")?.optJSONObject("remote")?.optString("unique_id").orEmpty()
+            if(local!=null && local.meta.optLong("_edit",-1)==version && fileKey.isNotEmpty() &&
+                local.meta.optString("_remote")==fileKey) { recovered[id]=local; return@visit }
             checkpoint()
             try {
                 val raw=td.read(msg,INDEX)
                 val plain=Engine.transform(secret,raw,INDEX.toByteArray(),true)
-                recovered[id]=Entry(id,JSONObject(plain.decodeToString()))
+                val meta=JSONObject(plain.decodeToString()).put("_edit",version).put("_remote",fileKey)
+                if(!meta.has("date")) meta.put("date",msg.optLong("date")*1000L)
+                recovered[id]=unpack(id,meta)
                 progress.value="Recuperados · ${recovered.size}"
             } catch(_:SecurityException) { skipped++ }
               catch(_:JSONException) { skipped++ }
@@ -107,19 +129,27 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         else if(known.keys.any { it !in recovered && it in merged })
             td.error.value="Historial incompleto. Se conservaron los archivos locales sin confirmar."
         save(merged.values.toList())
+        if(complete && skipped==0) {
+            val now=System.currentTimeMillis()
+            for(item in recovered.values.filter { GalleryRules.expired(it.trashed,now) }) {
+                checkpoint()
+                delete(item)
+            }
+        }
     }
-    private suspend fun push(bytes:ByteArray,tag:String):Long {
+    private suspend fun push(bytes:ByteArray,tag:String,replace:Long?=null):Long {
         val file=File.createTempFile("nx-", ".bin",ctx.cacheDir)
         try {
             file.writeBytes(Engine.transform(key,bytes,tag.toByteArray(),false))
-            return td.send(file,tag)
+            return td.send(file,tag,replace)
         } finally { file.delete() }
     }
     private suspend fun commit(meta:JSONObject) {
         val id=push(meta.toString().toByteArray(),INDEX)
-        save(listOf(Entry(id,meta))+entries.value)
+        save(listOf(unpack(id,meta))+entries.value)
     }
-    suspend fun upload(uri:Uri,folder:String) {
+    suspend fun upload(uri:Uri,folder:String,source:String="",date:Long=0L) {
+        if(source.isNotBlank() && entries.value.any { it.source==source }) return
         td.verifyDestination()
         val cr=ctx.contentResolver
         val name=cr.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
@@ -163,41 +193,74 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
             }
         }
         val hash=digest.digest().b64()
-        commit(json("name" to name,"folder" to folder,"size" to size,"uid" to token,"parts" to parts,
-            "sha" to hash,"mime" to (cr.getType(uri) ?: "application/octet-stream")))
+        val mime=cr.getType(uri) ?: "application/octet-stream"
+        val meta=json("name" to name,"folder" to folder,"size" to size,"uid" to token,"parts" to parts,
+            "sha" to hash,"mime" to mime,"source" to source,"date" to (date.takeIf { it>0 } ?: System.currentTimeMillis()))
+        if(GalleryRules.media(mime)) ctx.thumbnail(uri)?.let { meta.put("thumb",it) }
+        commit(meta)
         store.remove(stamp)
     }
-    suspend fun download(e:Entry,uri:Uri) {
+    private suspend fun current(e:Entry):JSONObject {
         check(entries.value.any { it.id==e.id && it.uid==e.uid }) { "Selecciona el destino original." }
         td.verifyDestination()
+        val raw=td.read(td.message(e.id),INDEX)
+        val fresh=JSONObject(Engine.transform(key,raw,INDEX.toByteArray(),true).decodeToString())
+        check(fresh.getString("uid")==e.uid && fresh.getString("sha")==e.hash &&
+            fresh.getJSONArray("parts").toString()==e.parts.toString() &&
+            fresh.optString("rev")==e.meta.optString("rev")) { "El archivo cambió. Sincroniza primero." }
+        return fresh
+    }
+    suspend fun edit(e:Entry,name:String=e.name,folder:String=e.folder,hidden:Boolean=e.privateItem,trash:Long=e.trashed) {
+        val meta=current(e)
+        meta.put("name",Rules.safeName(name)).put("folder",folder.trim().take(100)).put("private",hidden)
+            .put("trash",trash).put("rev",UUID.randomUUID().toString()).put("date",e.date)
+        push(meta.toString().toByteArray(),INDEX,e.id)
+        val updated=unpack(e.id,meta)
+        save(entries.value.map { if(it.id==e.id) updated else it })
+    }
+    private suspend fun stream(e:Entry,output:java.io.OutputStream?):String {
         val digest=MessageDigest.getInstance("SHA-256")
-        val cr=ctx.contentResolver
         var size=0L
-        try {
-            requireNotNull(cr.openOutputStream(uri,"wt")).use { output ->
-                for(i in 0 until e.parts.length()) {
-                    checkpoint()
-                    progress.value="Descargando · ${i+1} de ${e.parts.length()}"
-                    val tag=Rules.part(e.uid,i)
-                    val encrypted=td.read(td.message(e.parts.getLong(i)),tag)
-                    val block=Engine.transform(key,encrypted,tag.toByteArray(),true)
-                    digest.update(block)
-                    output.write(block)
-                    size+=block.size
-                }
-            }
-            check(size==e.size && digest.digest().b64()==e.hash) { "Fallo de integridad SHA-256" }
-        } catch(t:Throwable) {
+        val secret=key
+        for(i in 0 until e.parts.length()) {
+            checkpoint()
+            progress.value="Verificando · ${i+1} de ${e.parts.length()}"
+            val tag=Rules.part(e.uid,i)
+            val encrypted=td.read(td.message(e.parts.getLong(i)),tag)
+            val block=Engine.transform(secret,encrypted,tag.toByteArray(),true)
+            digest.update(block)
+            output?.write(block)
+            size+=block.size
+        }
+        val hash=digest.digest().b64()
+        check(size==e.size && hash==e.hash) { "Fallo de integridad SHA-256" }
+        return hash
+    }
+    suspend fun confirmLocal(e:Entry,item:LocalMedia) {
+        require(e.source==item.stamp && e.size==item.size)
+        val meta=current(e)
+        val remote=stream(e,null)
+        check(GalleryRules.mayRemove(ctx.hashLocal(item.uri),remote,meta.getString("sha"),meta.optLong("trash")!=0L)) {
+            "La copia no coincide. Se conserva el original."
+        }
+    }
+    suspend fun preview(e:Entry,file:File) {
+        current(e)
+        file.outputStream().use { stream(e,it) }
+    }
+    suspend fun download(e:Entry,uri:Uri) {
+        current(e)
+        val cr=ctx.contentResolver
+        val out=requireNotNull(cr.openOutputStream(uri,"wt"))
+        try { out.use { stream(e,it) } }
+        catch(t:Throwable) {
             runCatching { cr.openOutputStream(uri,"wt")?.close() }
             throw t
         }
     }
     suspend fun delete(e:Entry) {
-        td.verifyDestination()
-        check(entries.value.any { it.id==e.id && it.uid==e.uid })
-        val actual=td.read(td.message(e.id),INDEX)
-        val verified=JSONObject(Engine.transform(key,actual,INDEX.toByteArray(),true).decodeToString())
-        check(verified.getString("uid")==e.uid && verified.getJSONArray("parts").toString()==e.parts.toString())
+        val verified=current(e)
+        check(e.trashed>0 && verified.optLong("trash")==e.trashed) { "Primero mueve el archivo a la papelera." }
         val ids=mutableListOf<Long>()
         for(i in 0 until e.parts.length()) {
             val id=e.parts.getLong(i)
@@ -209,6 +272,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         ids.chunked(100).forEach {
             td.call(obj("deleteMessages","chat_id" to td.owner,"message_ids" to JSONArray(it),"revoke" to true))
         }
-        save(entries.value-e)
+        save(entries.value.filterNot { it.id==e.id })
+        thumbFile(e.uid).delete()
     }
 }

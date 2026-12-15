@@ -23,11 +23,13 @@ class Drive:Application() {
     lateinit var td:Telegram
     lateinit var vault:Vault
     lateinit var uploads:Queue
+    val openQueue=MutableStateFlow(false)
     val ready=MutableStateFlow(false)
     val pin=MutableStateFlow(false)
     var job:Job?=null
     override fun onCreate() {
         super.onCreate()
+        cacheDir.resolve("view").deleteRecursively()
         diagnostic.value=exits.previous(this)
         secrets=Secure(this)
         td=Telegram(this,secrets,scope)
@@ -105,7 +107,7 @@ class Drive:Application() {
         }
     }
     fun select(loc:Destination)=task("Cambiar destino") {
-        check(secrets.read("directory").isNullOrBlank()) { "Desactiva antes el respaldo periódico" }
+        check(secrets.read("directory").isNullOrBlank() && secrets.read("camera")!="yes") { "Desactiva antes el respaldo periódico" }
         try {
             exits.mark("ELEGIR")
             val verified=if(loc.id==td.saved) Destination(td.saved,"Mensajes guardados")
@@ -136,6 +138,7 @@ class Drive:Application() {
         notice.value=""
         stop()
         backups(null)
+        camera(false,false)
         ready.value=false
         pin.value=false
         try { td.logout() } catch(e:Exception) {
@@ -155,7 +158,7 @@ class Upload(context:Context,params:WorkerParameters):CoroutineWorker(context,pa
             val owner=path.getLong("owner")
             if(app.td.owner!=owner) return@withContext Result.failure()
             val uri=Uri.parse(path.getString("uri"))
-            app.vault.runTask("Subida") { check(app.td.owner==owner); app.vault.upload(uri,path.getString("folder")) }
+            app.vault.runTask("Subida") { check(app.td.owner==owner); app.vault.upload(uri,path.getString("folder"),path.optString("source"),path.optLong("date")) }
             app.uploads.forget(token)
             Result.success()
         } catch(e:Exception) {

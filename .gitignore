@@ -8,3 +8,6 @@ local.properties
 *.keystore
 *.so
 app/src/main/java/org/
+
+*.p12
+*.pass

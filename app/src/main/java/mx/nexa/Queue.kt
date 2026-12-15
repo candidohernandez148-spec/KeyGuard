@@ -32,10 +32,11 @@ class Queue(private val app:Drive) {
         }.collect { rows.value=it }
     }
 
-    fun add(uri:Uri,folder:String,owner:Long) {
+    fun add(uri:Uri,folder:String,owner:Long,item:LocalMedia?=null) {
         check(owner==app.td.owner && owner!=0L && app.ready.value)
         val data=json("uri" to uri.toString(),"folder" to folder,"owner" to owner)
         val token=prefix+MessageDigest.getInstance("SHA-256").digest(data.toString().toByteArray()).b64()
+        if(item!=null) data.put("source",item.stamp).put("date",item.date)
         val name=app.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)
             ?.use { if(it.moveToFirst()) it.getString(0) else null } ?: "Archivo"
         check(owner==app.td.owner && app.ready.value)
