@@ -66,22 +66,31 @@ class Drive:Application() {
         if(job?.isActive==true || vault.busy.value) return
         job=act { vault.runTask(label) { vault.block() } }
     }
+    fun select(loc:Destination)=task("Cambiar destino") {
+        check(secrets.read("directory").isNullOrBlank()) { "Desactiva antes el respaldo periódico" }
+        td.owner=loc.id
+        td.location.value=loc.name
+        secrets.put("destination-${td.saved}",loc.id.toString())
+        local()
+        sync()
+    }
     fun refresh()=task("Sincronizar"){ sync() }
     fun schedule(uri:Uri,folder:String) {
         val data=workDataOf("uri" to uri.toString(),"folder" to folder,"owner" to td.owner)
         val req=OneTimeWorkRequestBuilder<Upload>().setInputData(data)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .addTag("files").build()
+            .addTag("uploads").build()
         WorkManager.getInstance(this).enqueueUniqueWork("upload-$uri-$folder",ExistingWorkPolicy.KEEP,req)
         if(!vault.busy.value) vault.progress.value="En cola"
     }
     fun stop() {
         job?.cancel()
-        WorkManager.getInstance(this).cancelAllWorkByTag("files")
+        WorkManager.getInstance(this).cancelAllWorkByTag("uploads")
         vault.paused.value=false
     }
     fun signOut()=act {
         stop()
+        backups(null)
         ready.value=false
         pin.value=false
         td.logout()
@@ -94,7 +103,7 @@ class Upload(context:Context,params:WorkerParameters):CoroutineWorker(context,pa
             withTimeout(60000) { app.ready.first { it } }
             if(app.td.owner!=inputData.getLong("owner",0)) return@withContext Result.failure()
             val uri=Uri.parse(inputData.getString("uri"))
-            app.vault.runTask("Subida") { app.vault.upload(uri,inputData.getString("folder").orEmpty()) }
+            app.vault.runTask("Subida") { check(app.td.owner==inputData.getLong("owner",0)); app.vault.upload(uri,inputData.getString("folder").orEmpty()) }
             Result.success()
         } catch(e:Exception) {
             if(e is CancellationException && e !is TimeoutCancellationException) throw e

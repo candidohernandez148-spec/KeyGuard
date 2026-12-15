@@ -23,7 +23,7 @@ En Actions abre una ejecución correcta de Android para el último commit y desc
 
 Los bloques de 8 MiB se comprimen con Zstd si se reduce el tamaño y se cifran con AES-256-GCM, nonce aleatorio y contexto de archivo y posición. Cada manifiesto cifrado contiene nombre, carpeta, tamaño, referencias y SHA-256. El índice local y los favoritos usan preferencias cifradas con Android Keystore. La biometría bloquea la interfaz, no los trabajos en segundo plano.
 
-Telegram puede observar horarios, tamaño, número de mensajes y etiquetas. No borres ni edites los mensajes NX1 desde Telegram. Las operaciones no son atómicas. Las interrupciones pueden dejar bloques huérfanos y una descarga interrumpida puede dejar un destino vacío. La pausa se aplica entre bloques. Los favoritos son locales. No se incluye un reproductor, copia automática periódica ni soporte de canales privados. Guarda una copia independiente y revisa las condiciones de la API antes de distribuir una aplicación.
+Telegram puede observar horarios, tamaño, número de mensajes y etiquetas. No borres ni edites los mensajes NX1 desde Telegram. Las operaciones no son atómicas. Las interrupciones pueden dejar bloques huérfanos y una descarga interrumpida puede dejar un destino vacío. La pausa se aplica entre bloques. Los favoritos son locales. Desde Ajustes puedes buscar un canal privado propio y activar respaldos diarios en una red sin límite de datos. Se usa la fecha de modificación y tamaño del archivo para detectar cambios. No se incluyen subcarpetas. Los favoritos son locales. Guarda una copia independiente y revisa las condiciones de la API antes de distribuir una aplicación.
 
 ## Dependencias
 

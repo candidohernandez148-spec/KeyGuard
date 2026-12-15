@@ -105,6 +105,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         save(listOf(Entry(id,meta))+entries.value)
     }
     suspend fun upload(uri:Uri,folder:String) {
+        if(td.owner!=td.saved) td.channel(td.owner)
         val cr=ctx.contentResolver
         val name=cr.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
             if(it.moveToFirst()) it.getString(0) else null

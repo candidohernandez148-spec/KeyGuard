@@ -34,6 +34,11 @@ jobs:
       - if: steps.td.outputs.cache-hit != 'true'
         run: bash tdlib.sh
       - run: bash native.sh
+      - name: Verificar bibliotecas ARM64
+        run: |
+          for lib in libtdjsonjava.so libnexa.so; do
+            readelf -lW "app/src/main/jniLibs/arm64-v8a/$lib" | awk '/LOAD/ { seen=1; if ($NF=="0x1000") exit 1 } END { if (!seen) exit 1 }'
+          done
       - if: hashFiles('app/src/main/AndroidManifest.xml') != ''
         run: |
           cargo test --locked --manifest-path engine/Cargo.toml

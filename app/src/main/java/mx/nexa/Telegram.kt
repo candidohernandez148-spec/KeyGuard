@@ -18,6 +18,8 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
     private val sent=ConcurrentHashMap<Pair<Long,Long>,CompletableDeferred<Long>>()
     @Volatile private var client=0
     @Volatile var owner=0L
+    @Volatile var saved=0L
+    val location=MutableStateFlow("Mensajes guardados")
     private var cfg=JSONObject()
     private var closing=false
     fun start(config:JSONObject) {
@@ -91,7 +93,16 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
             "authorizationStateWaitEmailCode" -> stage.value="Código de correo"
             "authorizationStateReady" -> {
                 val uid=call(obj("getMe")).getLong("id")
-                owner=call(obj("createPrivateChat","user_id" to uid,"force" to true)).getLong("id")
+                saved=call(obj("createPrivateChat","user_id" to uid,"force" to true)).getLong("id")
+                owner=saved
+                location.value="Mensajes guardados"
+                val previous=store.read("destination-$saved")?.toLongOrNull()
+                if(previous!=null && previous!=saved) {
+                    runCatching { channel(previous) }.onSuccess {
+                        location.value=it.name
+                        owner=it.id
+                    }.onFailure { error.value="Canal no disponible. Se abrió Mensajes guardados." }
+                }
                 stage.value="Listo"
             }
             "authorizationStateLoggingOut","authorizationStateClosing" -> stage.value="Cerrando"

@@ -1,0 +1,85 @@
+package mx.nexa
+
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import androidx.work.*
+import android.content.Context
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import java.security.MessageDigest
+
+data class Destination(val id:Long,val name:String)
+
+suspend fun Telegram.channel(id:Long):Destination {
+    val chat=call(obj("getChat","chat_id" to id))
+    val type=chat.getJSONObject("type")
+    require(type.optBoolean("is_channel")) { "Elige un canal" }
+    val group=call(obj("getSupergroup","supergroup_id" to type.getLong("supergroup_id")))
+    require(group.getJSONObject("status").getString("@type")=="chatMemberStatusCreator") { "Solo canales propios" }
+    require((group.optJSONObject("usernames")?.optJSONArray("active_usernames")?.length() ?: 0)==0 &&
+        !group.optBoolean("has_location") && !group.optBoolean("has_linked_chat")) { "Se requiere un canal privado sin grupo vinculado" }
+    require(chat.optInt("message_auto_delete_time")==0) { "Desactiva el borrado automático del canal" }
+    return Destination(id,chat.getString("title"))
+}
+
+suspend fun Telegram.channels(query:String):List<Destination> {
+    val chats=call(obj("searchChats","query" to query,"limit" to 40)).getJSONArray("chat_ids")
+    val options=mutableListOf(Destination(saved,"Mensajes guardados"))
+    for(i in 0 until chats.length()) {
+        val id=chats.getLong(i)
+        if(id>=0) continue
+        try { options.add(channel(id)) } catch(_:IllegalArgumentException) { }
+    }
+    return options
+}
+
+fun Drive.backups(uri:Uri?) {
+    val wm=WorkManager.getInstance(this)
+    secrets.put("directory",uri?.toString().orEmpty())
+    if(uri==null) {
+        wm.cancelUniqueWork("backup")
+        return
+    }
+    val work=PeriodicWorkRequestBuilder<Backup>(24,TimeUnit.HOURS)
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build())
+        .setInputData(workDataOf("owner" to td.owner)).addTag("files").build()
+    wm.enqueueUniquePeriodicWork("backup",ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,work)
+}
+
+class Backup(context:Context, params:WorkerParameters):CoroutineWorker(context,params) {
+    override suspend fun doWork():Result=withContext(Dispatchers.IO) {
+        val app=applicationContext as Drive
+        val cr=app.contentResolver
+        val dir=app.secrets.read("directory")?.takeIf { it.isNotEmpty() } ?: return@withContext Result.success()
+        val root=Uri.parse(dir)
+        try {
+            withTimeout(60000) { app.ready.first { it } }
+            val owner=inputData.getLong("owner",0)
+            if(app.td.owner!=owner) return@withContext Result.failure()
+            val children=DocumentsContract.buildChildDocumentsUriUsingTree(root,DocumentsContract.getTreeDocumentId(root))
+            val columns=arrayOf(Document.COLUMN_DOCUMENT_ID,Document.COLUMN_MIME_TYPE,Document.COLUMN_SIZE,Document.COLUMN_LAST_MODIFIED)
+            requireNotNull(cr.query(children,columns,null,null,null)).use { cursor ->
+                while(cursor.moveToNext()) {
+                    ensureActive()
+                    if(cursor.getString(1)==Document.MIME_TYPE_DIR) continue
+                    val uri=DocumentsContract.buildDocumentUriUsingTree(root,cursor.getString(0))
+                    val label=MessageDigest.getInstance("SHA-256").digest("backup:$owner:$uri".toByteArray()).b64()
+                    val mark="${cursor.getLong(2)}-${cursor.getLong(3)}"
+                    if(app.secrets.read(label)==mark) continue
+                    app.vault.runTask("Respaldo") {
+                        check(app.td.owner==owner && app.secrets.read("directory")==dir)
+                        app.vault.upload(uri,"Respaldos")
+                        app.secrets.put(label,mark)
+                    }
+                }
+            }
+            Result.success()
+        } catch(e:Exception) {
+            if(e is CancellationException && e !is TimeoutCancellationException) throw e
+            app.td.error.value="Respaldo pendiente. Comprueba los permisos de la carpeta y la conexión."
+            Result.retry()
+        }
+    }
+}

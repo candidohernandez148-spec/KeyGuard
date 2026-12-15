@@ -119,6 +119,19 @@ class Main:FragmentActivity() {
         val entries by vault.entries.collectAsState()
         val stars by vault.stars.collectAsState()
         val progress by vault.progress.collectAsState()
+        val location by app.td.location.collectAsState()
+        var choices by remember { mutableStateOf<List<Destination>>(emptyList()) }
+        var channelName by remember { mutableStateOf("") }
+        var backup by remember { mutableStateOf(!app.secrets.read("directory").isNullOrBlank()) }
+        val directory=rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
+            if(uri!=null) {
+                runCatching {
+                    contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    app.backups(uri)
+                    backup=true
+                }.onFailure { app.td.error.value="No se pudo conservar acceso a esta carpeta" }
+            }
+        }
         val busy by vault.busy.collectAsState()
         val paused by vault.paused.collectAsState()
         var tab by remember { mutableIntStateOf(0) }
@@ -148,6 +161,7 @@ class Main:FragmentActivity() {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Text(tabs[tab],style=MaterialTheme.typography.headlineMedium)
+                if(tab==0) Text(location,maxLines=1,fontSize=13.sp)
                 when(tab) {
                     0 -> {
                         Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
@@ -195,7 +209,23 @@ class Main:FragmentActivity() {
                         Text("Las subidas interrumpidas se pueden reanudar al elegir el mismo archivo y carpeta.",fontSize=14.sp)
                     }
                     else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Text("Mensajes guardados · Telegram")
+                        Text("Telegram · $location",fontWeight=FontWeight.Bold)
+                        Field("Buscar canal privado propio",channelName){channelName=it}
+                        OutlinedButton(enabled=!busy && !backup,onClick={
+                            app.act { choices=app.td.channels(channelName.trim()) }
+                        }){ Text("Elegir destino") }
+                        choices.forEach { loc ->
+                            TextButton(enabled=!busy && !backup,onClick={
+                                app.select(loc)
+                                choices=emptyList()
+                                folder=""
+                                tab=0
+                            }){Text(loc.name)}
+                        }
+                        Text("El respaldo diario sube los archivos de la carpeta elegida en una red sin límite de datos. Excluye subcarpetas. Desactívalo para cambiar de destino.")
+                        OutlinedButton(enabled=!busy,onClick={
+                            if(backup) { app.backups(null);backup=false } else directory.launch(null)
+                        }) {Text(if(backup) "Desactivar respaldo" else "Elegir carpeta y activar respaldo")}
                         Text("Los nombres y contenidos se cifran antes de subirlos. Conserva otra copia de los documentos importantes.")
                         OutlinedButton(onClick={
                             verify {

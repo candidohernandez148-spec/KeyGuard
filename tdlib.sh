@@ -10,6 +10,9 @@ cd .deps/td
 git fetch --depth=1 https://github.com/tdlib/td.git "$revision"
 git checkout --detach FETCH_HEAD
 cd example/android
+# Limit OpenSSL to the ABI shipped here. Enable flexible pages for NDK r27.
+sed -i "s/for ABI in arm64-v8a armeabi-v7a x86_64 x86/for ABI in arm64-v8a/" build-openssl.sh
+sed -i "s/-DCMAKE_BUILD_TYPE=RelWithDebInfo/-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE=-O1 -DCMAKE_CXX_FLAGS=-DNDEBUG/" build-tdlib.sh
 export CMAKE_BUILD_PARALLEL_LEVEL=3
 ssl="$PWD/third-party/openssl-3.5.5"
 if [[ ! -f "$ssl/arm64-v8a/lib/libcrypto.a" ]]; then
