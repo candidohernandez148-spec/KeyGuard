@@ -1,0 +1,10 @@
+.gradle/
+.idea/
+.deps/
+build/
+target/
+local.properties
+*.jks
+*.keystore
+*.so
+app/src/main/java/org/
