@@ -37,11 +37,17 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         store.put(index,cache.toString())
         entries.value=list
     }
-    fun local() {
-        val map=JSONObject(store.read(index) ?: "{}")
-        entries.value=map.keys().asSequence().map { Entry(it.toLong(),map.getJSONObject(it)) }.sortedByDescending { it.id }.toList()
-        stars.value=store.read("stars")?.split(',')?.toSet() ?: emptySet()
+    data class Cache(val files:List<Entry>,val favorites:Set<String>)
+    fun readLocal(chatId:Long):Cache {
+        val map=JSONObject(store.read("index-$chatId") ?: "{}")
+        val files=map.keys().asSequence().map { Entry(it.toLong(),map.getJSONObject(it)) }.sortedByDescending { it.id }.toList()
+        return Cache(files,store.read("stars")?.split(',')?.toSet() ?: emptySet())
     }
+    fun applyLocal(cache:Cache) {
+        entries.value=cache.files
+        stars.value=cache.favorites
+    }
+    fun local()=applyLocal(readLocal(td.owner))
     fun star(e:Entry) {
         val old=stars.value
         stars.value=if(e.uid in old) old-e.uid else old+e.uid

@@ -10,29 +10,27 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.security.MessageDigest
 
-data class Destination(val id:Long,val name:String)
+
 
 suspend fun Telegram.channel(id:Long):Destination {
     val chat=call(obj("getChat","chat_id" to id))
     val type=chat.getJSONObject("type")
-    require(type.optBoolean("is_channel")) { "Elige un canal" }
+    require(type.optString("@type")=="chatTypeSupergroup" && type.optBoolean("is_channel")) { "Elige un canal" }
     val group=call(obj("getSupergroup","supergroup_id" to type.getLong("supergroup_id")))
     require(group.getJSONObject("status").getString("@type")=="chatMemberStatusCreator") { "Solo canales propios" }
     require((group.optJSONObject("usernames")?.optJSONArray("active_usernames")?.length() ?: 0)==0 &&
         !group.optBoolean("has_location") && !group.optBoolean("has_linked_chat")) { "Se requiere un canal privado sin grupo vinculado" }
     require(chat.optInt("message_auto_delete_time")==0) { "Desactiva el borrado automático del canal" }
-    return Destination(id,chat.getString("title"))
+    return Destination(id,chat.getString("title").take(120))
 }
 
 suspend fun Telegram.channels(query:String):List<Destination> {
-    val chats=call(obj("searchChats","query" to query,"limit" to 40)).getJSONArray("chat_ids")
-    val options=mutableListOf(Destination(saved,"Mensajes guardados"))
-    for(i in 0 until chats.length()) {
-        val id=chats.getLong(i)
-        if(id>=0) continue
-        try { options.add(channel(id)) } catch(_:IllegalArgumentException) { }
-    }
-    return options
+    return ChannelSearch.find(query, { term,server ->
+        val chats=call(obj(if(server) "searchChatsOnServer" else "searchChats",
+            "query" to term, "type_filter" to obj("searchChatTypeFilterChannel"),
+            "limit" to ChannelSearch.LIMIT)).getJSONArray("chat_ids")
+        List(chats.length()) { chats.optLong(it) }
+    }, { id -> channel(id) })
 }
 
 fun Drive.backups(uri:Uri?) {

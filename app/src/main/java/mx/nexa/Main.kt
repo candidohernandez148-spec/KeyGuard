@@ -50,6 +50,7 @@ class Main:FragmentActivity() {
                 primaryContainer=Color(0xFFCCF5E9),onPrimaryContainer=Color(0xFF073D35))
             MaterialTheme(colorScheme=scheme) {
                 Surface(Modifier.fillMaxSize()) {
+                    val diagnostic by app.diagnostic.collectAsState()
                     val error by app.td.error.collectAsState()
                     val stage by app.td.stage.collectAsState()
                     val ready by app.ready.collectAsState()
@@ -61,6 +62,7 @@ class Main:FragmentActivity() {
                             Spacer(Modifier.weight(1f))
                             if(ready && (!pin || unlocked)) TextButton(onClick={app.refresh()}){Text("Sincronizar")}
                         }
+                        diagnostic?.let { Text(it,Modifier.clickable { app.diagnostic.value=null },color=scheme.error) }
                         if(error.isNotBlank()) Text(error,Modifier.fillMaxWidth().clickable{app.td.error.value=""}.padding(8.dp),color=scheme.error)
                         when {
                             pin && !unlocked -> Button(onClick={verify{unlocked=true}}){Text("Desbloquear")}
@@ -120,7 +122,9 @@ class Main:FragmentActivity() {
         val stars by vault.stars.collectAsState()
         val progress by vault.progress.collectAsState()
         val location by app.td.location.collectAsState()
-        var choices by remember { mutableStateOf<List<Destination>>(emptyList()) }
+        val choices by app.destinations.collectAsState()
+        val finding by app.finding.collectAsState()
+        val notice by app.notice.collectAsState()
         var channelName by remember { mutableStateOf("") }
         var backup by remember { mutableStateOf(!app.secrets.read("directory").isNullOrBlank()) }
         val directory=rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
@@ -226,17 +230,18 @@ class Main:FragmentActivity() {
                     }
                     else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Text("Telegram · $location",fontWeight=FontWeight.Bold)
-                        Field("Buscar canal privado propio",channelName){channelName=it}
-                        OutlinedButton(enabled=!busy && !backup,onClick={
-                            app.act { choices=app.td.channels(channelName.trim()) }
-                        }){ Text("Elegir destino") }
-                        choices.forEach { loc ->
-                            TextButton(enabled=!busy && !backup,onClick={
+                        Field("Título del canal privado",channelName){channelName=it}
+                        OutlinedButton(enabled=!busy && !backup && !finding,onClick={
+                            app.findChannels(channelName)
+                        }){ Text(if(finding) "Buscando…" else "Buscar canal") }
+                        if(finding) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if(notice.isNotBlank()) Text(notice)
+                        val options=listOf(Destination(app.td.saved,"Mensajes guardados"))+choices
+                        options.forEach { loc ->
+                            TextButton(enabled=!busy && !backup && !finding && loc.id!=app.td.owner,onClick={
                                 app.select(loc)
-                                choices=emptyList()
                                 folder=""
-                                tab=0
-                            }){Text(loc.name)}
+                            }){Text(loc.name,maxLines=2)}
                         }
                         Text("El respaldo diario sube los archivos de la carpeta elegida en una red sin límite de datos. Excluye subcarpetas. Desactívalo para cambiar de destino.")
                         OutlinedButton(enabled=!busy,onClick={

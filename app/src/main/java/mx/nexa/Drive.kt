@@ -9,7 +9,16 @@ import kotlinx.coroutines.flow.*
 import org.json.JSONObject
 
 class Drive:Application() {
-    val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+    val diagnostic=MutableStateFlow<String?>(null)
+    private val exits by lazy { ExitInfo(this) }
+    private val handler=CoroutineExceptionHandler { _, e ->
+        diagnostic.value="Error interno · "+e.javaClass.simpleName
+    }
+    val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO+handler)
+    val destinations=MutableStateFlow<List<Destination>>(emptyList())
+    val finding=MutableStateFlow(false)
+    val notice=MutableStateFlow("")
+    private var search:Job?=null
     lateinit var secrets:Secure
     lateinit var td:Telegram
     lateinit var vault:Vault
@@ -18,13 +27,17 @@ class Drive:Application() {
     var job:Job?=null
     override fun onCreate() {
         super.onCreate()
+        diagnostic.value=exits.previous(this)
         secrets=Secure(this)
         td=Telegram(this,secrets,scope)
         vault=Vault(this,td,secrets)
         scope.launch {
             td.stage.collect {
                 ready.value=false
-                if(it=="Listo" && secrets.read("key")!=null) open()
+                if(it=="Listo") {
+                    destinations.value=emptyList()
+                    if(secrets.read("key")!=null) open()
+                }
                 if(it=="Configurar API") vault.entries.value=emptyList()
             }
         }
@@ -66,13 +79,38 @@ class Drive:Application() {
         if(job?.isActive==true || vault.busy.value) return
         job=act { vault.runTask(label) { vault.block() } }
     }
+    fun findChannels(query:String) {
+        if(!finding.compareAndSet(false,true)) return
+        destinations.value=emptyList()
+        notice.value=""
+        search=act {
+            try {
+                exits.mark("BUSCAR")
+                val list=withTimeout(25000) { td.channels(query) }
+                destinations.value=list
+                if(list.isEmpty()) notice.value="No se encontró un canal privado propio. Busca por título y revisa el borrado automático y los grupos vinculados."
+            } catch(timeout:TimeoutCancellationException) {
+                notice.value="La búsqueda tardó demasiado. Intenta de nuevo."
+            } catch(cancel:CancellationException) { throw cancel }
+              catch(e:Exception) { notice.value="No se pudo consultar Telegram. Reintenta. · BUSCAR-"+e.javaClass.simpleName }
+            finally { exits.clear(); finding.value=false }
+        }
+    }
     fun select(loc:Destination)=task("Cambiar destino") {
         check(secrets.read("directory").isNullOrBlank()) { "Desactiva antes el respaldo periódico" }
-        td.owner=loc.id
-        td.location.value=loc.name
-        secrets.put("destination-${td.saved}",loc.id.toString())
-        local()
-        sync()
+        try {
+            exits.mark("ELEGIR")
+            val verified=if(loc.id==td.saved) Destination(td.saved,"Mensajes guardados")
+                else withTimeout(15000) { td.channel(loc.id) }
+            exits.mark("INDICE")
+            val cache=readLocal(verified.id)
+            secrets.put("destination-${td.saved}",verified.id.toString())
+            td.owner=verified.id
+            td.location.value=verified.name
+            applyLocal(cache)
+            destinations.value=emptyList()
+            notice.value="Destino listo. Pulsa Archivos para subir o Sincronizar para recuperar."
+        } finally { exits.clear() }
     }
     fun refresh()=task("Sincronizar"){ sync() }
     fun schedule(uri:Uri,folder:String) {
@@ -92,6 +130,8 @@ class Drive:Application() {
         vault.paused.value=false
     }
     fun signOut()=act {
+        search?.cancelAndJoin()
+        notice.value=""
         stop()
         backups(null)
         ready.value=false

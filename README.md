@@ -40,3 +40,9 @@ El flujo «Verificar código Android y Rust» compila la interfaz Java de la rev
 - Configura un segundo dispositivo con la misma clave. Busca la carpeta, descarga un archivo y revisa el resultado. Comprueba que una clave ajena no lo abra.
 - Prueba selección de un canal privado propio, denegación de permisos y cancelación de respaldo. Verifica que no se modifican mensajes ajenos a NexaDrive.
 - Prueba cierre de sesión y recuperación antes de considerar su uso diario.
+
+### Diagnóstico de canales 0.1.1
+
+El APK de Actions utiliza la opción Gradle -Pcanal y el identificador mx.nexa.drive.canal. Se instala en paralelo bajo el nombre NexaDrive Canal para conservar la sesión y la clave de la primera instalación. Esa segunda instalación requiere autenticación propia. Para acceder a la misma bóveda elige «Tengo una clave» y usa la clave original. No compartas las credenciales ni la clave.
+
+En Ajustes busca por título y toca el canal que administras como propietario. Al elegirlo se carga solo el índice local. Sincronizar consulta el historial por separado. Si el proceso se interrumpe durante la búsqueda o selección, la aplicación intenta mostrar al volver a abrirla un código de etapa y motivo del sistema, sin guardar el nombre ni la consulta.
