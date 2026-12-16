@@ -1,10 +1,10 @@
-# NexaDrive 0.5.0
+# NexaDrive 0.6.0
 
 Galería y archivos cifrados para Android ARM64 desde Android 8. La app utiliza la API de Telegram mediante TDLib oficial. Es independiente de Telegram. El mecanismo de almacenamiento usa documentos de Mensajes guardados o de un canal privado propio, sin servidor intermediario.
 
 ## Instalación y traslado desde las versiones de prueba
 
-Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.5.0 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
+Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.6.0 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
 
 1. Obtén las credenciales de aplicación en https://my.telegram.org/apps y configura el API ID y el hash en el teléfono. Nunca publiques claves, invitaciones ni códigos.
 2. Inicia sesión con una cuenta de Telegram existente. Copia la clave de la bóveda a un lugar seguro fuera del dispositivo. Si ya la tienes, selecciona «Tengo una clave».
@@ -49,7 +49,7 @@ Colecciones reúne álbumes, favoritos, papelera, carpeta privada y duplicados. 
 
 ### Eliminar de la nube
 
-En Fotos mantén pulsada una foto con copia, selecciona las demás y pulsa Eliminar de la nube. También puedes tocar el icono de papelera del visor o de Nube. La confirmación solo afecta a las entradas del destino de Telegram. No borra el original del teléfono ni descarga automáticamente los elementos sin copia local. Si no tienes una copia local y la necesitas, pulsa Guardar en Nube antes de confirmar.
+En Fotos mantén pulsada una foto con copia, selecciona las demás y pulsa Eliminar de la nube. También puedes tocar el icono de papelera del visor o de Nube. La confirmación solo afecta a las entradas del destino de Telegram. No borra el original del teléfono ni descarga automáticamente los elementos sin copia local. Si no tienes una copia local y la necesitas, pulsa Guardar en la pestaña Nube antes de confirmar.
 
 En Colecciones → Papelera o Nube → Papelera puedes restaurar la copia o eliminarla definitivamente. El índice y los bloques cifrados siguen en Telegram mientras están en la papelera. Los elementos vencidos se eliminan al completar una sincronización después de 30 o 60 días. Los elementos privados deben sacarse primero de la sección privada.
 
@@ -75,7 +75,7 @@ El editor guarda una nueva copia JPEG de hasta 3072 píxeles por lado. Permite g
 
 ### Descargas, álbumes automáticos y pruebas
 
-Guardar en Nube crea un trabajo para el destino elegido mediante el selector de Android. La cola conserva las referencias cifradas. Una descarga interrumpida reutiliza los bloques autenticados de su carpeta temporal mientras Android no los haya expulsado. Necesita espacio temporal además del archivo que se exportará. La exportación no se escribe hasta verificar todos los bloques. Quitar el trabajo elimina sus temporales. Si el proveedor de archivos no conserva permisos tendrás que elegir la ubicación nuevamente.
+Guardar en la pestaña Nube crea un trabajo para el destino elegido mediante el selector de Android. La cola conserva las referencias cifradas. Una descarga interrumpida reutiliza los bloques autenticados de su carpeta temporal mientras Android no los haya expulsado. Necesita espacio temporal además del archivo que se exportará. La exportación no se escribe hasta verificar todos los bloques. Quitar el trabajo elimina sus temporales. Si el proveedor de archivos no conserva permisos tendrás que elegir la ubicación nuevamente.
 
 
 La prueba de instalación usa el binario Release con firma temporal. La navegación, la migración, la lectura del índice exportado y la transferencia con interrupción se prueban en la variante de instrumentación con datos de prueba. La integración de transferencias utiliza un transporte simulado para no depender de una cuenta real. La publicación estable y las pruebas con Telegram real se gestionan por separado.
@@ -89,3 +89,15 @@ La eliminación se limita a Telegram. Desde cinco elementos se debe escribir la 
 ## Distribución
 
 El flujo Android permite crear un borrador de GitHub Releases al ejecutarlo manualmente en develop con la variable del repositorio NEXA_DISTRIBUTION igual a enabled. Configura la protección del entorno distribution y sus secretos NEXA_P12_BASE64 y NEXA_PASSWORD únicamente en GitHub si decides usarlo. El paso de firma comprueba el certificado de distribución y depende de las pruebas de instalación. Revisa el borrador antes de publicarlo. El instalador de la app espera una versión estable pública vX.Y.Z con NexaDrive-arm64.apk y NexaDrive-arm64.apk.sha256. Valida SHA-256, paquete, versión y certificado antes de abrir el instalador de Android.
+
+## Guía de la versión 0.6.0
+
+- En Fotos abre el menú de la primera fecha para agrupar por día, mes o año. Presentación avanza por las fotos cada 4,5 segundos. Detalles muestra los datos EXIF disponibles. Android puede ocultar las coordenadas.
+- Las miniaturas muestran el estado de la cola manual. Verificada indica una comprobación completa en esta sesión. Las copias cifradas se pueden revisar en Almacenamiento y recuperación. La colección Nube usa Paging 3 sobre el índice cargado.
+- Para recuperar una biblioteca configura la misma cuenta y clave, elige el canal, sincroniza por completo y pulsa Nube → Descargar biblioteca. Elige una carpeta con espacio libre suficiente y mantén abierta la aplicación. Se crea una carpeta nueva por ejecución. La opción incluye los archivos activos del canal, salvo los privados. Una interrupción puede dejar copias parciales y el lote no se reanuda automáticamente. No se sobrescriben los originales. Comprueba el resultado antes de repetir el lote.
+- En Ajustes, Distribuir archivos entre canales reparte la selección por turnos entre canales privados previamente guardados. Cada archivo va a un único canal. No se modifica el destino de los respaldos periódicos. Mantén la app abierta durante el reparto.
+- El respaldo al detectar cambios es opcional y se suma al periódico. Android decide el momento según los permisos, la batería y la red. Para activarlo selecciona primero las carpetas.
+- La ventana flotante se inicia desde Pantalla completa en videos no privados y requiere soporte del dispositivo. Usa los controles del reproductor para ajustar la velocidad. Se recuerda la posición de videos sin terminar.
+- Transferencias muestra las últimas 60 operaciones registradas por destino desde esta versión. Las entradas privadas, eliminadas o en papelera se ocultan. El historial se guarda cifrado en este dispositivo.
+- Desde Almacenamiento y recuperación puedes configurar uno o dos bloques en vuelo según la red y memoria, los límites medios por bloque, el tiempo de bloqueo y el aviso diario de actualizaciones. El bloqueo admite la credencial de pantalla de Android. La copia .nxs de preferencias usa la clave de la bóveda y no reemplaza el respaldo de esa clave. No incluye la sesión, las carpetas, los permisos ni los canales. Tras importarla, reabre la aplicación y confirma los horarios.
+- Las notificaciones de nuevas versiones dependen de que haya una publicación estable de GitHub con un APK de distribución. La app verifica la descarga y abre el instalador solo por solicitud del usuario.

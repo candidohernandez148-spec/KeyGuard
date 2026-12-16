@@ -28,7 +28,7 @@ data class Entry(val id:Long,val meta:JSONObject) {
     val trashed=meta.optLong("trash")
     val parts=meta.getJSONArray("parts")
 }
-class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
+class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:EncryptedIndex=EncryptedIndex(ctx,store)) {
     val entries=MutableStateFlow<List<Entry>>(emptyList())
     val progress=MutableStateFlow("Sin transferencias")
     val paused=MutableStateFlow(false)
@@ -36,7 +36,6 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
     val stars=MutableStateFlow<Set<String>>(emptySet())
     private val mutex=Mutex()
     private val key get()=requireNotNull(store.read("key")).bytes()
-    val database=EncryptedIndex(ctx,store)
     val blocks=Blocks(ctx,store)
     val meter=MutableStateFlow<TransferMeter?>(null)
     val verified=MutableStateFlow<Set<String>>(emptySet())

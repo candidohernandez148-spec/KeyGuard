@@ -32,10 +32,12 @@ import kotlinx.coroutines.*
 
 class Main:FragmentActivity() {
     private val app get()=application as Drive
+    private var updates by mutableStateOf(false)
     private var unlocked by mutableStateOf(false)
     private var incoming by mutableStateOf(emptyList<Uri>())
     @Suppress("DEPRECATION")
     private fun accept(i:Intent?) {
+        updates=i?.getBooleanExtra("updates",false)==true
         val files=when(i?.action) {
             Intent.ACTION_SEND -> listOfNotNull(i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
             Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
@@ -151,6 +153,7 @@ class Main:FragmentActivity() {
         val vault=app.vault
         var panel by remember { mutableStateOf(false) }
         var pdf by remember { mutableStateOf<Entry?>(null) }
+        LaunchedEffect(updates) { if(updates) {panel=true;updates=false} }
         if(panel) ControlPanel(app){panel=false}
         pdf?.let { PdfView(app,it){pdf=null} }
         if(incoming.isNotEmpty()) AlertDialog(onDismissRequest={incoming=emptyList()},
@@ -240,6 +243,45 @@ class Main:FragmentActivity() {
                 app.act { app.uploads.download(uri,e,owner) }
                 tab=1
             }
+        }
+        var channels by remember { mutableStateOf(listOf<Destination>()) }
+        var batch by remember { mutableStateOf(listOf<Uri>()) }
+        val distribute=rememberLauncherForActivityResult(OpenMultipleDocuments()) { files ->
+            batch=files.distinct()
+        }
+        if(batch.isNotEmpty()) {
+            val targets=remember(batch) { mutableStateListOf<Long>() }
+            AlertDialog(onDismissRequest={batch=emptyList()},title={Text("Distribuir entre canales")},
+                text={Column {
+                    Text("Se repartirá cada uno de los ${batch.size} archivos a un solo canal, por turnos. Se conservarán los originales.")
+                    LazyColumn(Modifier.heightIn(max=240.dp)) {
+                        items(channels,key={it.id}) { dest ->
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Checkbox(dest.id in targets,{ if(it) targets.add(dest.id) else targets.remove(dest.id) })
+                                Text(dest.name+" · "+dest.id.toString().takeLast(5))
+                            }
+                        }
+                    }
+                }},confirmButton={TextButton(enabled=targets.isNotEmpty() && !busy,onClick={
+                    val plan=batch.mapIndexed { i,uri -> targets[i%targets.size] to uri }.groupBy({it.first},{it.second})
+                    val account=app.td.saved
+                    batch=emptyList()
+                    app.task("Distribución") {
+                        var finished=0
+                        for((chat,files) in plan) {
+                            check(td.saved==account)
+                            td.route(chat) { route ->
+                                val destination=if(chat==td.owner) this else Vault(ctx,route,store,database).apply { local() }
+                                for(uri in files) {
+                                    currentCoroutineContext().ensureActive()
+                                    destination.upload(uri,"Distribuidos",manualAt=System.currentTimeMillis())
+                                    report.value="Procesados · ${++finished}"
+                                }
+                            }
+                        }
+                    }
+                    tab=1
+                }){Text("Distribuir")}},dismissButton={TextButton(onClick={batch=emptyList()}){Text("Cancelar")}})
         }
         var restoreSet by remember { mutableStateOf(emptyList<Entry>()) }
         var restoreOwner by remember { mutableLongStateOf(0L) }
@@ -426,6 +468,14 @@ class Main:FragmentActivity() {
                         Text("Respaldo de fotos y videos",fontWeight=FontWeight.Bold)
                         Text(if(cameraEnabled) "$albumCount carpetas · Cada $interval h según Android"+(if(wifi) " · Solo Wi-Fi" else "") else "Selecciona los álbumes del teléfono para respaldarlos.",fontSize=13.sp)
                         Button(enabled=!busy,onClick={chooseAlbums=true}) { Text("Elegir carpetas") }
+                        if(cameraEnabled) {
+                            var instant by remember { mutableStateOf(app.secrets.read("instant")=="yes") }
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text("Respaldar al detectar cambios",Modifier.weight(1f))
+                                Switch(instant,{instant=it;app.secrets.put("instant",if(it) "yes" else "no");app.watchPhotos()},enabled=!busy)
+                            }
+                            if(instant) Text("Adicional al horario. Respeta red, batería y carpetas seleccionadas.",fontSize=12.sp)
+                        }
                         if(cameraEnabled) TextButton(enabled=!busy,onClick={
                             app.camera(false,wifi);cameraEnabled=false;albumCount=0
                         }) { Text("Desactivar respaldo de fotos") }
@@ -449,6 +499,10 @@ class Main:FragmentActivity() {
                             val list=org.json.JSONObject(app.secrets.read("channels-${app.td.saved}") ?: "{}")
                             list.keys().asSequence().map { Destination(it.toLong(),list.getString(it),app.secrets.read("group-${app.td.saved}-$it")?.toLongOrNull()) }.toList()
                         }
+                        if(savedChannels.isNotEmpty()) OutlinedButton(enabled=!busy,onClick={
+                            channels=savedChannels.filter { it.id<0 }
+                            distribute.launch(arrayOf("*/*"))
+                        }) { Text("Distribuir archivos entre canales") }
                         val options=(choices+savedChannels+Destination(app.td.saved,"Mensajes guardados")).distinctBy {it.id}
                         options.forEach { loc ->
                             TextButton(enabled=!busy && !backup && !cameraEnabled && !finding && loc.id!=app.td.owner,onClick={

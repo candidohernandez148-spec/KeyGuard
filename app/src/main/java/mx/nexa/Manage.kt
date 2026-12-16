@@ -54,14 +54,18 @@ fun ControlPanel(app:Drive,close:()->Unit) {
     var mobile by remember { mutableIntStateOf(store.read("limit-mobile")?.toIntOrNull() ?: 0) }
     var input by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    var alerts by remember { mutableStateOf(store.read("alerts")=="yes") }
+    val notificationPermission=rememberLauncherForActivityResult(RequestPermission()){ granted ->
+        alerts=granted;app.releaseAlerts(granted)
+    }
     var serial by remember { mutableStateOf(store.read("lanes")=="1") }
     var cap by remember { mutableIntStateOf(store.read("limit-all")?.toIntOrNull() ?: 0) }
     var idle by remember { mutableIntStateOf(store.read("timeout")?.toIntOrNull() ?: 2) }
     val saveOptions=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
-        if(uri!=null) app.task("Guardar ajustes"){ settings(uri,false);report.value="Ajustes cifrados guardados" }
+        if(uri!=null) app.task("Guardar ajustes"){ settings(uri,false);this.report.value="Ajustes cifrados guardados" }
     }
     val loadOptions=rememberLauncherForActivityResult(OpenDocument()) { uri ->
-        if(uri!=null) app.task("Recuperar ajustes"){ settings(uri,true);report.value="Reabre la app y confirma la programación de respaldos." }
+        if(uri!=null) app.task("Recuperar ajustes"){ settings(uri,true);this.report.value="Reabre la app y confirma la programación de respaldos." }
     }
     var audit by remember { mutableStateOf(false) }
     val export=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
@@ -151,6 +155,7 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     OutlinedButton(enabled=!busy,onClick={audit=true}) {Text("Verificar integridad ahora")}
                     HorizontalDivider()
                     Button(onClick={
+
                         releaseInfo="Consultando GitHub…"
                         scope.launch {
                             releaseInfo=withContext(Dispatchers.IO) {
@@ -159,6 +164,13 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                             }
                         }
                     }) {Text("Buscar actualizaciones")}
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("Avisar de actualizaciones",Modifier.weight(1f))
+                        Switch(alerts,{enabled ->
+                            if(enabled && Build.VERSION.SDK_INT>=33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            else { alerts=enabled;app.releaseAlerts(enabled) }
+                        })
+                    }
                     if(releaseInfo.isNotEmpty()) Text(releaseInfo)
                     if(releaseInfo.contains("disponible. Revisa")) OutlinedButton(enabled=!updating,onClick={
                         updating=true

@@ -17,7 +17,24 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
     val error=MutableStateFlow("")
     private val seq=AtomicLong()
     private val replies=ConcurrentHashMap<Long,CompletableDeferred<JSONObject>>()
-    private val sent=ConcurrentHashMap<Pair<Long,Long>,CompletableDeferred<Long>>()
+    private var sent=ConcurrentHashMap<Pair<Long,Long>,CompletableDeferred<Long>>()
+    @Volatile private var routing=0L
+    suspend fun route(chat:Long,action:suspend (Telegram)->Unit) {
+        require(chat<0 && routing==0L && saved!=0L)
+        val account=saved
+        val target=object:Telegram(ctx,store,scope) {
+            override suspend fun call(q:JSONObject):JSONObject {
+                check(this@Telegram.saved==account && this@Telegram.owner!=0L)
+                return this@Telegram.call(q)
+            }
+        }
+        target.owner=chat
+        target.saved=account
+        (target as Telegram).sent=sent
+        routing=chat
+        try { target.verifyDestination();action(target) }
+        finally { routing=0L }
+    }
     @Volatile private var client=0
     @Volatile var owner=0L
     @Volatile var saved=0L
@@ -49,7 +66,7 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
                     "updateMessageSendSucceeded","updateMessageSendFailed" -> {
                         val msg=row.getJSONObject("message")
                         val id=msg.getLong("chat_id") to row.getLong("old_message_id")
-                        if(id.first!=owner) continue
+                        if(id.first!=owner && id.first!=routing) continue
                         val d=sent.computeIfAbsent(id){CompletableDeferred()}
                         if(row.has("error")) d.completeExceptionally(IllegalStateException("Telegram rechazó el envío"))
                         else d.complete(msg.getLong("id"))

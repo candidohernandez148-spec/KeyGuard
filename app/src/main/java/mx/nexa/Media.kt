@@ -87,6 +87,7 @@ fun Drive.camera(enabled:Boolean,wifi:Boolean,folders:Set<String>?=null) {
     val manager=androidx.work.WorkManager.getInstance(this)
     secrets.put("camera",if(enabled) "yes" else "no")
     secrets.put("wifi",if(wifi) "yes" else "no")
+    watchPhotos()
     if(!enabled) { manager.cancelUniqueWork("camera");return }
     val req=androidx.work.PeriodicWorkRequestBuilder<CameraWorker>(interval().toLong(),java.util.concurrent.TimeUnit.HOURS)
         .setInitialDelay(backupDelay(),java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -128,6 +129,8 @@ class CameraWorker(ctx:Context,p:androidx.work.WorkerParameters):androidx.work.C
             if(e is CancellationException && e !is TimeoutCancellationException) throw e
             app.td.error.value="Respaldo de fotos pendiente. Comprueba acceso a Fotos y conexión."
             if(Reliability.canRetry(runAttemptCount,e)) Result.retry() else Result.failure()
+        } finally {
+            if(inputData.getBoolean("watch",false) && !isStopped && owner==app.td.owner) app.watchPhotos()
         }
     }
 }

@@ -8,7 +8,19 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.json.JSONObject
 
-class Drive:Application() {
+class Drive:Application(),coil.ImageLoaderFactory {
+    override fun newImageLoader():coil.ImageLoader {
+        val low=getSystemService(android.app.ActivityManager::class.java).isLowRamDevice
+        return coil.ImageLoader.Builder(this)
+            .memoryCache { coil.memory.MemoryCache.Builder(this@Drive).maxSizePercent(if(low) .10 else .18).build() }
+            .diskCachePolicy(coil.request.CachePolicy.DISABLED)
+            .build()
+    }
+    override fun onTrimMemory(level:Int) {
+        super.onTrimMemory(level)
+        if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN || level==android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
+            coil.Coil.imageLoader(this).memoryCache?.clear()
+    }
     val network by lazy { Network(this) }
     val diagnostic=MutableStateFlow<String?>(null)
     private val exits by lazy { ExitInfo(this) }
@@ -145,6 +157,7 @@ class Drive:Application() {
         notice.value=""
         stop()
         uploads.saved.value=null
+        releaseAlerts(false)
         scheduleReview(false)
         backups(null)
         camera(false,false)

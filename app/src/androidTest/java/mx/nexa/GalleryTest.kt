@@ -60,6 +60,11 @@ class GalleryTest {
         screen.waitUntil(10000) { screen.onAllNodesWithText("Hoy").fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithText("Hoy").assertIsDisplayed()
         screen.onNodeWithContentDescription("Opciones de vista").performClick()
+        screen.onNodeWithText("Años").performClick()
+        screen.onNodeWithText(java.time.LocalDate.now().year.toString()).assertExists()
+        screen.onNodeWithContentDescription("Opciones de vista").performClick()
+        screen.onNodeWithText("Días").performClick()
+        screen.onNodeWithContentDescription("Opciones de vista").performClick()
         screen.onNodeWithText("4 columnas").performClick()
         screen.onNodeWithContentDescription("Seleccionar Hoy").performClick()
         screen.onNodeWithText("Eliminar de la nube",substring=true).performClick()
