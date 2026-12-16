@@ -77,8 +77,9 @@ class GalleryTest {
         screen.onNodeWithContentDescription("Cancelar selección").performClick()
         screen.onNodeWithText("Colecciones").performClick()
         screen.onNodeWithText("Favoritos").assertIsDisplayed()
-        screen.waitUntil(10000) { screen.onAllNodesWithText("Cancún").fetchSemanticsNodes().isNotEmpty() }
-        screen.onNodeWithText("Cancún").performClick()
+        screen.waitUntil(10000) { screen.onAllNodesWithTag("album-grid").fetchSemanticsNodes().isNotEmpty() }
+        screen.onNodeWithTag("album-grid").performScrollToKey("Cancún")
+        screen.onNodeWithText("Cancún").assertIsDisplayed().performClick()
         screen.onNodeWithContentDescription("Volver").performClick()
         screen.onNodeWithText("Buscar").performClick()
         screen.onNode(hasSetTextAction()).performTextInput("cancun")

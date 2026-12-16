@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
@@ -535,7 +536,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
         }
         if(albumList) {
             val albums=remember(tiles){tiles.groupBy { it.album }.toList()}
-            LazyVerticalGrid(GridCells.Adaptive(146.dp),state=state,contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
+            LazyVerticalGrid(GridCells.Adaptive(146.dp),modifier=Modifier.testTag(if(albums.isEmpty()) "album-empty" else "album-grid"),state=state,contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
                 horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 val actions=listOf("Recuerdos" to Mark.Photos,"Videos" to Mark.Play,"Favoritos" to Mark.Heart,"Papelera" to Mark.Bin,"Privada" to Mark.Lock,"Duplicados" to Mark.Copies,"Calendario" to Mark.Photos,"Capturas" to Mark.Folder)
                 items(actions.size) { i->
