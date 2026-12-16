@@ -32,11 +32,15 @@ import kotlinx.coroutines.*
 
 class Main:FragmentActivity() {
     private val app get()=application as Drive
+    private var shortcut by mutableIntStateOf(-1)
+    private var mode by mutableIntStateOf(0)
+    private var accent by mutableIntStateOf(0)
     private var updates by mutableStateOf(false)
     private var unlocked by mutableStateOf(false)
     private var incoming by mutableStateOf(emptyList<Uri>())
     @Suppress("DEPRECATION")
     private fun accept(i:Intent?) {
+        shortcut=i?.getIntExtra("tab",-1) ?: -1
         updates=i?.getBooleanExtra("updates",false)==true
         val files=when(i?.action) {
             Intent.ACTION_SEND -> listOfNotNull(i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
@@ -72,9 +76,13 @@ class Main:FragmentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         if(savedInstanceState==null) accept(intent)
+        window.attributes=window.attributes.apply { preferredRefreshRate=120f }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val ui=getSharedPreferences("appearance",0)
+        mode=ui.getInt("mode",0)
+        accent=ui.getInt("accent",0)
         setContent {
-            val dark=isSystemInDarkTheme()
+            val dark=if(mode==0) isSystemInDarkTheme() else mode>1
             val scheme=if(android.os.Build.VERSION.SDK_INT>=31) {
                 if(dark) dynamicDarkColorScheme(this@Main).copy(surface=Color.Black,background=Color.Black)
                 else dynamicLightColorScheme(this@Main)
@@ -85,7 +93,13 @@ class Main:FragmentActivity() {
             else lightColorScheme(primary=Color(0xFF0B57D0),onPrimary=Color.White,surface=Color.White,background=Color.White,
                 onSurface=Color(0xFF1F1F1F),onSurfaceVariant=Color(0xFF444746),surfaceContainer=Color(0xFFF1F4F9),
                 surfaceVariant=Color(0xFFE8EDF5),primaryContainer=Color(0xFFD3E3FD),onPrimaryContainer=Color(0xFF041E49))
-            MaterialTheme(colorScheme=scheme) {
+            val canvas=when(mode){2->Color(0xff16181d);3->Color.Black;else->scheme.surface}
+            val color=when(accent) {
+                1->if(dark) Color(0xff77dfd2) else Color(0xff00695c)
+                2->if(dark) Color(0xffcdb7ff) else Color(0xff6536ad)
+                else->scheme.primary
+            }
+            MaterialTheme(colorScheme=scheme.copy(background=canvas,surface=canvas,primary=color)) {
                 Surface(Modifier.fillMaxSize()) {
                     val diagnostic by app.diagnostic.collectAsState()
                     val error by app.td.error.collectAsState()
@@ -152,6 +166,8 @@ class Main:FragmentActivity() {
     @Composable private fun Browser(pin:Boolean) {
         val vault=app.vault
         var panel by remember { mutableStateOf(false) }
+        var document by remember { mutableStateOf<Entry?>(null) }
+        document?.let { DocumentView(app,it){document=null} }
         var pdf by remember { mutableStateOf<Entry?>(null) }
         LaunchedEffect(updates) { if(updates) {panel=true;updates=false} }
         if(panel) ControlPanel(app){panel=false}
@@ -219,6 +235,7 @@ class Main:FragmentActivity() {
         val busy by vault.busy.collectAsState()
         val paused by vault.paused.collectAsState()
         var tab by remember { mutableIntStateOf(3) }
+        LaunchedEffect(shortcut) { if(shortcut in listOf(0,1,4,5)) {tab=shortcut;shortcut=-1} }
         val queueRequested by app.openQueue.collectAsState()
         LaunchedEffect(queueRequested) { if(queueRequested) { tab=1;app.openQueue.value=false } }
         var search by remember { mutableStateOf("") }
@@ -445,6 +462,19 @@ class Main:FragmentActivity() {
                     else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Button(onClick={panel=true},modifier=Modifier.fillMaxWidth()){Text("Almacenamiento y recuperación")}
                         Text(app.network.state.collectAsState().value,fontSize=13.sp)
+                        Text("Apariencia",fontWeight=FontWeight.Bold)
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            listOf("Sistema","Claro","Oscuro","AMOLED").forEachIndexed { n,name->
+                                FilterChip(mode==n,{mode=n;getSharedPreferences("appearance",0).edit().putInt("mode",n).apply()},{Text(name)})
+                            }
+                        }
+                        Row {
+                            listOf("Dinámico","Jade","Violeta").forEachIndexed { n,name->
+                                TextButton(onClick={accent=n;getSharedPreferences("appearance",0).edit().putInt("accent",n).apply()}){Text(if(accent==n) "✓ $name" else name)}
+                            }
+                        }
+                        ScanButton(app)
+                        TextButton(onClick={app.widget(null)}){Text("Quitar foto del widget")}
                         Text("Papelera de Telegram",fontWeight=FontWeight.Bold)
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             for(days in listOf(30,60)) FilterChip(period==days,{
@@ -553,6 +583,8 @@ class Main:FragmentActivity() {
                 Column {
                     if(entry.mime=="application/pdf" || entry.name.endsWith(".pdf",true))
                         TextButton(onClick={editing=null;pdf=entry}){Text("Leer PDF")}
+                    if(readable(entry)) TextButton(onClick={editing=null;document=entry}){Text("Vista previa")}
+                    TextButton(enabled=!busy,onClick={editing=null;app.shareCopy(entry)}) {Text("Compartir copia descifrada")}
                     TextButton(enabled=!busy,onClick={fix=entry;editing=null;original.launch(arrayOf("*/*"))}) {Text("Elegir original y reparar la nube")}
                     Field("Nombre",rename){rename=it}
                     Field("Carpeta o álbum",move){move=it}

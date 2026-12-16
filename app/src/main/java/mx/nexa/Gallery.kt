@@ -303,6 +303,9 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     var viewer by remember { mutableStateOf<Tile?>(null) }
     var action by remember { mutableStateOf("") }
     var input by remember { mutableStateOf("") }
+    var comparing by remember { mutableStateOf(false) }
+    var calendar by remember { mutableStateOf(false) }
+    var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
     var privateOpen by remember { mutableStateOf(false) }
     val owner=app.td.owner
     var coverVersion by remember { mutableIntStateOf(0) }
@@ -316,7 +319,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             if(event==Lifecycle.Event.ON_RESUME) refresh++
             if(event==Lifecycle.Event.ON_STOP) {
                 privateOpen=false
-                slides=false
+                slides=false;comparing=false
                 viewer=null
                 action=""
                 if(section=="Privada") section="Álbumes"
@@ -338,7 +341,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             .sortedByDescending { it.date }
         }
     }
-    val visible=remember(combined,section,stars,privateOpen,todayKey()) {
+    val visible=remember(combined,section,stars,privateOpen,todayKey(),pickedDate) {
         val duplicates=if(section=="Duplicados") entries.filter { !it.privateItem && it.trashed==0L }.groupingBy { it.hash }.eachCount() else emptyMap()
         combined.filter { t->
             val e=t.cloud
@@ -348,6 +351,8 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                 else -> e?.privateItem!=true && (e?.trashed ?: 0L)==0L && when(section) {
                     "Favoritos" -> e!=null && e.uid in stars
                     "Recuerdos" -> TransferTools.memoryDay(t.date,LocalDate.now())
+                    "Calendario" -> Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate()==pickedDate
+                    "Capturas" -> listOf("screenshot","captura").any { t.name.contains(it,true) || t.album.contains(it,true) }
                     "Videos" -> t.video
                     "Nube" -> e!=null
                     "Sin copia" -> e==null
@@ -397,6 +402,28 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     }
     val bin=section=="Papelera"
     val home=if(collections) "Álbumes" else "Todo"
+    if(calendar) {
+        DisposableEffect(Unit) {
+            val initial=pickedDate ?: today
+            val picker=android.app.DatePickerDialog(context,{ _,y,m,d->pickedDate=LocalDate.of(y,m+1,d);section="Calendario";calendar=false },
+                initial.year,initial.monthValue-1,initial.dayOfMonth)
+            picker.setOnDismissListener {calendar=false}
+            picker.show()
+            onDispose {picker.dismiss()}
+        }
+    }
+    if(comparing && selected.size==2) Dialog(onDismissRequest={comparing=false},properties=DialogProperties(usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.SecureOn)) {
+        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()){
+            TextButton(onClick={comparing=false}){Text("Cerrar comparación",color=Color.White)}
+            selected.forEach { t->
+                val data by produceState<Any?>(t.local?.uri,t.key) {
+                    if(t.local==null && t.cloud!=null) value=withContext(Dispatchers.IO){ app.vault.thumbnail(t.cloud) }
+                }
+                AsyncImage(ImageRequest.Builder(context).data(data).diskCachePolicy(CachePolicy.DISABLED).build(),t.name,Modifier.fillMaxWidth().weight(1f))
+                Text(t.name,color=Color.White,maxLines=1)
+            }
+        }
+    }
     val albumList=collections && section==home && album.isEmpty()
     fun reset() { album="";section=home;privateOpen=false;query="";chosen=emptySet() }
     BackHandler(chosen.isNotEmpty() || album.isNotEmpty() || section!=home || query.isNotEmpty()) {
@@ -407,7 +434,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     }
     Column(Modifier.fillMaxSize()) {
         if(searching) {
-            OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp),
+            OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp).then(Modifier.graphicsLayer {shadowElevation=6f;shape=CircleShape;clip=true}),
                 singleLine=true,shape=CircleShape,placeholder={Text("Busca por nombre, álbum o fecha",fontSize=14.sp)},
                 leadingIcon={ Symbol(Mark.Search) },
                 trailingIcon={if(query.isNotEmpty()) IconButton(onClick={query=""}) {Symbol(Mark.Close,"Limpiar")}},
@@ -437,6 +464,18 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={chosen=emptySet()}){Symbol(Mark.Close,"Cancelar selección")}
                 Text(selected.size.toString(),Modifier.padding(end=12.dp),fontWeight=FontWeight.SemiBold)
+                if(!bin && section!="Privada" && selected.size==2 && selected.none {it.video})
+                    TextButton(onClick={comparing=true}) {Text("Comparar")}
+                if(!bin && section!="Privada" && selected.size==1) {
+                    val single=selected.single()
+                    if(single.local!=null && !single.video && android.os.Build.VERSION.SDK_INT>=29)
+                        TextButton(onClick={action="Mostrar en pantalla de inicio"}){Text("Widget")}
+                    if(single.cloud!=null) TextButton(enabled=!busy,onClick={app.shareCopy(single.cloud)}){Text("Compartir")}
+                    else if(single.local!=null) TextButton(onClick={
+                        val send=Intent(Intent.ACTION_SEND).setType(single.local.mime).putExtra(Intent.EXTRA_STREAM,single.local.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        context.startActivity(Intent.createChooser(send,"Compartir"))
+                    }){Text("Compartir")}
+                }
                 if(collections && album.isNotEmpty() && selected.size==1) {
                     TextButton(onClick={
                         val map=org.json.JSONObject(app.secrets.read("covers-$owner") ?: "{}")
@@ -478,13 +517,14 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
         }
         if(albumList) {
             val albums=remember(tiles){tiles.groupBy { it.album }.toList()}
-            LazyVerticalGrid(GridCells.Fixed(2),state=state,contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
+            LazyVerticalGrid(GridCells.Adaptive(146.dp),state=state,contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
                 horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                val actions=listOf("Recuerdos" to Mark.Photos,"Videos" to Mark.Play,"Favoritos" to Mark.Heart,"Papelera" to Mark.Bin,"Privada" to Mark.Lock,"Duplicados" to Mark.Copies)
+                val actions=listOf("Recuerdos" to Mark.Photos,"Videos" to Mark.Play,"Favoritos" to Mark.Heart,"Papelera" to Mark.Bin,"Privada" to Mark.Lock,"Duplicados" to Mark.Copies,"Calendario" to Mark.Photos,"Capturas" to Mark.Folder)
                 items(actions.size) { i->
                     val (title,mark)=actions[i]
                     Surface(onClick={
-                        if(title=="Privada") unlock {privateOpen=true;section=title}
+                        if(title=="Calendario") calendar=true
+                        else if(title=="Privada") unlock {privateOpen=true;section=title}
                         else section=title
                     },shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.surfaceContainer) {
                         Row(Modifier.heightIn(min=64.dp).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -663,6 +703,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             Column {
             if(editing) OutlinedTextField(input,{input=it.take(100)},singleLine=true,label={Text(if(action=="Álbum") "Nombre del álbum" else "Nuevo nombre")})
             else Text(when(action) {
+                "Mostrar en pantalla de inicio" -> "Esta foto quedará visible en los widgets de NexaDrive incluso con la aplicación bloqueada."
                 "Privada" -> "Se ocultará la copia en NexaDrive y se pedirá biometría. El original sigue en la galería de Samsung."
                 CloudRemoval.action -> CloudRemoval.confirmation(affected.size,affected.count { it.local==null },app.vault.retentionDays())
                 "Eliminar definitivamente" -> "Se borrarán los bloques de Telegram. Es irreversible."
@@ -680,6 +721,10 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             app.task(operation) {
                 check(owner==td.owner)
                 for(tile in target) {
+                    if(operation=="Mostrar en pantalla de inicio") {
+                        app.widget(requireNotNull(ctx.thumbnail(requireNotNull(tile.local).uri)))
+                        continue
+                    }
                     val e=requireNotNull(tile.cloud)
                     when(operation) {
                         "Favorito" -> star(e)

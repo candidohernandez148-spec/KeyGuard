@@ -56,7 +56,7 @@ fun Context.thumbnail(uri:Uri):String? {
     return runCatching {
         val bmp=contentResolver.loadThumbnail(uri,Size(200,200),null)
         val out=ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG,68,out)
+        bmp.compress(if(Build.VERSION.SDK_INT>=30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP,72,out)
         out.toByteArray().takeIf { it.size in 1..65536 }?.b64()
     }.getOrNull()
 }

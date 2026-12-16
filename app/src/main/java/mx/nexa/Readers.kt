@@ -11,6 +11,11 @@ import android.widget.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -101,6 +106,8 @@ fun PdfView(app:Drive,entry:Entry,close:()->Unit) {
     var issue by remember {mutableStateOf(false)}
     var count by remember {mutableIntStateOf(0)}
     var page by remember {mutableIntStateOf(0)}
+    var zoom by remember(page) {mutableFloatStateOf(1f)}
+    var pan by remember(page) {mutableStateOf(Offset.Zero)}
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(entry.id) {
         val temp=File.createTempFile("nx-view-",".pdf",File(app.cacheDir,"view").apply{mkdirs()})
@@ -136,7 +143,18 @@ fun PdfView(app:Drive,entry:Entry,close:()->Unit) {
                 TextButton(onClick=close){Text("Cerrar · ${entry.name}",maxLines=1)}
                 Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
                     if(issue) Text("PDF no disponible o protegido por contraseña")
-                    else bitmap?.let { Image(it.asImageBitmap(),entry.name,Modifier.fillMaxSize()) } ?: CircularProgressIndicator()
+                    else bitmap?.let { image ->
+                        Box(Modifier.fillMaxSize().clipToBounds().pointerInput(page) {
+                            detectTransformGestures { _,delta,scale,_->
+                                zoom=(zoom*scale).coerceIn(1f,5f)
+                                val x=size.width*(zoom-1)/2f
+                                val y=size.height*(zoom-1)/2f
+                                pan=Offset((pan.x+delta.x).coerceIn(-x,x),(pan.y+delta.y).coerceIn(-y,y))
+                            }
+                        }) { Image(image.asImageBitmap(),entry.name,Modifier.fillMaxSize().graphicsLayer{
+                            scaleX=zoom;scaleY=zoom;translationX=pan.x;translationY=pan.y
+                        }) }
+                    } ?: CircularProgressIndicator()
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
                     TextButton(enabled=page>0,onClick={page--}){Text("Anterior")}

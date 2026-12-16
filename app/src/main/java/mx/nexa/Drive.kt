@@ -43,6 +43,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         cacheDir.resolve("view").deleteRecursively()
+        cacheDir.resolve("sharing").deleteRecursively()
         diagnostic.value=exits.previous(this)
         secrets=Secure(this)
         td=Telegram(this,secrets,scope)
@@ -50,6 +51,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
         uploads=Queue(this)
         network.start()
         scope.launch { uploads.observe() }
+        scope.launch { monitor() }
         scope.launch {
             td.stage.collect {
                 ready.value=false
@@ -162,6 +164,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
         uploads.saved.value=null
         deviceSync(false)
         releaseAlerts(false)
+        widget(null)
         scheduleReview(false)
         backups(null)
         camera(false,false)

@@ -16,6 +16,7 @@ fun randomKey() = ByteArray(32).also { SecureRandom().nextBytes(it) }
 fun json(vararg args: Pair<String,Any>) = JSONObject().apply { args.forEach { put(it.first,it.second) } }
 object Engine {
     init { System.loadLibrary("nexa") }
+    external fun paper(pixels:IntArray)
     external fun transform(key:ByteArray, data:ByteArray, aad:ByteArray, decode:Boolean):ByteArray
 }
 class Secure(ctx:Context) {

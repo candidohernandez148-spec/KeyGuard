@@ -54,6 +54,8 @@ fun ControlPanel(app:Drive,close:()->Unit) {
     var mobile by remember { mutableIntStateOf(store.read("limit-mobile")?.toIntOrNull() ?: 0) }
     var input by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    var notices by remember { mutableStateOf(store.read("notify-work")=="yes") }
+    val noticePermission=rememberLauncherForActivityResult(RequestPermission()) { granted -> notices=granted;store.put("notify-work",if(granted) "yes" else "no") }
     var alerts by remember { mutableStateOf(store.read("alerts")=="yes") }
     val notificationPermission=rememberLauncherForActivityResult(RequestPermission()){ granted ->
         alerts=granted;app.releaseAlerts(granted)
@@ -95,6 +97,7 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                     Text("Tamaño original · ${app.td.location.collectAsState().value}",fontSize=14.sp)
                     Text(Formatter.formatFileSize(app,active.sumOf { it.size }),style=MaterialTheme.typography.headlineLarge)
+                    Usage(app,stats)
                     for((label,rows) in stats + mapOf("Duplicados" to dup,"Papelera" to files.filter {it.trashed>0})) {
                         Row {
                             Text("$label · ${rows.size}",Modifier.weight(1f))
@@ -112,6 +115,10 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     }
                     HorizontalDivider()
                     Text("Transferencias",fontWeight=FontWeight.Bold)
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("Notificación con pausa entre bloques",Modifier.weight(1f))
+                        Switch(notices,{ on-> if(on && Build.VERSION.SDK_INT>=33) noticePermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) else { notices=on;store.put("notify-work",if(on) "yes" else "no") } })
+                    }
                     OutlinedButton(onClick={serial=!serial;store.put("lanes",if(serial) "1" else "auto")}) {
                         Text(if(serial) "Un bloque a la vez" else "Automático · Hasta dos bloques")
                     }

@@ -55,3 +55,31 @@ mod tests {
         }
     }
 }
+
+fn grayscale(pixel:i32)->i32 {
+    let luminance=(77*((pixel>>16)&255)+150*((pixel>>8)&255)+29*(pixel&255))>>8;
+    let gray=((luminance-30)*255/195).clamp(0,255);
+    -16777216 | (gray*65793)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_mx_nexa_Engine_paper(mut env:JNIEnv,_obj:JObject,pixels:jni::objects::JIntArray) {
+    let Ok(len)=env.get_array_length(&pixels) else { return };
+    if !(1..=5760000).contains(&len) {
+        let _=env.throw_new("java/lang/IllegalArgumentException","Imagen demasiado grande");
+        return
+    }
+    let mut row=[0i32;8192];
+    for offset in (0..len).step_by(row.len()) {
+        let n=(len-offset).min(row.len() as i32) as usize;
+        if env.get_int_array_region(&pixels,offset,&mut row[..n]).is_err() {return}
+        for value in &mut row[..n] { *value=grayscale(*value); }
+        if env.set_int_array_region(&pixels,offset,&row[..n]).is_err() {return}
+    }
+}
+#[test]
+fn paper_range() {
+    assert_eq!(grayscale(0),-16777216);
+    assert_eq!(grayscale(-1),-1);
+    assert!((0..255).all(|i|grayscale(i*65793)<=grayscale((i+1)*65793)));
+}
