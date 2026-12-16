@@ -144,6 +144,7 @@ class Drive:Application() {
         search?.cancelAndJoin()
         notice.value=""
         stop()
+        uploads.saved.value=null
         scheduleReview(false)
         backups(null)
         camera(false,false)
@@ -166,16 +167,26 @@ class Upload(context:Context,params:WorkerParameters):CoroutineWorker(context,pa
             val owner=path.getLong("owner")
             if(app.td.owner!=owner) return@withContext Result.failure()
             val uri=Uri.parse(path.getString("uri"))
-            app.vault.runTask("Subida") { check(app.td.owner==owner); app.vault.upload(uri,path.getString("folder"),path.optString("source"),path.optLong("date"),path.optLong("manualAt")) }
+            if(path.has("download")) {
+                app.vault.runTask("Descarga") {
+                    check(app.td.owner==owner)
+                    val e=app.vault.entries.value.singleOrNull {
+                        it.id==path.getLong("download") && it.uid==path.getString("uid") &&
+                        it.hash==path.getString("sha") && it.trashed==0L && !it.privateItem
+                    } ?: error("El archivo no está disponible en este destino.")
+                    app.vault.download(e,uri,token)
+                    app.uploads.saved.value=uri to e.mime
+                }
+            } else app.vault.runTask("Subida") { check(app.td.owner==owner); app.vault.upload(uri,path.getString("folder"),path.optString("source"),path.optLong("date"),path.optLong("manualAt")) }
             app.uploads.forget(token)
             Result.success()
         } catch(e:Exception) {
             if(e is CancellationException && e !is TimeoutCancellationException) throw e
             if(Reliability.canRetry(runAttemptCount,e)) return@withContext Result.retry()
             app.td.error.value=when(e) {
-                is SecurityException -> "Acceso perdido. Selecciona de nuevo el archivo original."
+                is SecurityException -> "Acceso perdido o bloque dañado. Revisa los permisos y verifica el archivo."
                 is IllegalStateException -> e.message ?: "Telegram rechazó la subida."
-                else -> "Subida interrumpida. Revisa Transferencias."
+                else -> "Transferencia interrumpida. Revisa la cola."
             }
             Result.failure()
         }

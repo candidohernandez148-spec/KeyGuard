@@ -216,19 +216,16 @@ class Main:FragmentActivity() {
             }
             if(uris.isNotEmpty()) tab=1
         }
-        var savedUri by remember { mutableStateOf<Uri?>(null) }
-        var mime by remember { mutableStateOf("application/octet-stream") }
+        val download by app.uploads.saved.collectAsState()
+        val savedUri=download?.first
+        val mime=download?.second ?: "application/octet-stream"
         val save=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")){ uri ->
             val e=selected
             if(uri!=null && e!=null) {
-                savedUri=null
-                app.task("Descarga"){
-                    download(e,uri)
-                    withContext(Dispatchers.Main) {
-                        mime=e.meta.optString("mime","application/octet-stream")
-                        savedUri=uri
-                    }
-                }
+                runCatching { contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                app.uploads.saved.value=null
+                val owner=app.td.owner
+                app.act { app.uploads.download(uri,e,owner) }
                 tab=1
             }
         }
@@ -313,7 +310,7 @@ class Main:FragmentActivity() {
                         if(busy && !paused && vault.meter.collectAsState().value==null) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(busy) OutlinedButton(onClick={vault.paused.value=!paused}){ Text(if(paused) "Reanudar" else "Pausar tras el bloque") }
                         if(busy || uploads.isNotEmpty()) TextButton(onClick={app.stop()}) { Text("Cancelar transferencias") }
-                        Text("Subidas pendientes · ${uploads.size}",fontWeight=FontWeight.Bold)
+                        Text("Transferencias pendientes · ${uploads.size}",fontWeight=FontWeight.Bold)
                         LazyColumn(Modifier.weight(1f)) {
                             items(uploads,key={it.token}) { row ->
                                 val active=row.state?.isFinished==false

@@ -14,6 +14,7 @@ class Queue(private val app:Drive) {
     private val storage get()=app.secrets
     private val prefix="work-"
     private val changes=MutableStateFlow(0)
+    val saved=MutableStateFlow<Pair<Uri,String>?>(null)
     val rows=MutableStateFlow<List<UploadRow>>(emptyList())
 
     suspend fun observe() {
@@ -26,7 +27,7 @@ class Queue(private val app:Drive) {
                 val raw=storage.read(token) ?: return@mapNotNull null
                 val data=JSONObject(raw)
                 val info=byToken[token]
-                UploadRow(token,data.optString("name","Archivo"),data.getLong("owner"),info?.state,
+                UploadRow(token,(if(data.has("download")) "↓ " else "↑ ")+data.optString("name","Archivo"),data.getLong("owner"),info?.state,
                     info?.runAttemptCount ?: 0)
             }.sortedBy { it.state!=WorkInfo.State.RUNNING }
         }.collect { rows.value=it }
@@ -41,6 +42,15 @@ class Queue(private val app:Drive) {
             ?.use { if(it.moveToFirst()) it.getString(0) else null } ?: "Archivo"
         check(owner==app.td.owner && app.ready.value)
         storage.put(token,data.put("manualAt",System.currentTimeMillis()).put("name",Rules.safeName(name)).toString())
+        enqueue(token)
+    }
+
+    fun download(uri:Uri,file:Entry,owner:Long) {
+        check(owner==app.td.owner && owner!=0L && app.ready.value)
+        val token=prefix+java.util.UUID.randomUUID().toString()
+        val row=json("uri" to uri.toString(),"owner" to owner,"download" to file.id,
+            "uid" to file.uid,"sha" to file.hash,"name" to file.name)
+        storage.put(token,row.toString())
         enqueue(token)
     }
 
@@ -62,5 +72,9 @@ class Queue(private val app:Drive) {
     }
     fun cancel(token:String) { manager.cancelUniqueWork(token) }
     fun changed() { changes.update { it+1 } }
-    fun forget(token:String) { storage.remove(token); changed() }
+    fun forget(token:String) {
+        storage.remove(token)
+        if(token.matches(Regex("work-[a-f0-9-]{36}"))) app.cacheDir.resolve(token).deleteRecursively()
+        changed()
+    }
 }

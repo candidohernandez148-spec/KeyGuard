@@ -272,8 +272,8 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
         val map=org.json.JSONObject(app.secrets.read("covers-$owner") ?: "{}")
         map.keys().asSequence().associateWith {map.getString(it)}
     }
-    LaunchedEffect(searching,local,busy) {
-        if(searching && !busy) tags=withContext(Dispatchers.IO) {
+    LaunchedEffect(searching,collections,local,busy) {
+        if((searching || collections) && !busy) tags=withContext(Dispatchers.IO) {
             val keys=app.secrets.keys("labels-").toHashSet()
             local.filter { "labels-"+it.stamp in keys }.associate { it.stamp to app.secrets.read("labels-"+it.stamp).orEmpty() }
         }
@@ -330,9 +330,21 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             }
         }
     }
-    val tiles=remember(visible,album,query,terms) {
+    val smart=remember(visible,tags,collections) {
+        if(!collections) emptyMap() else {
+            val map=linkedMapOf<String,MutableList<Tile>>()
+            visible.forEach { tile ->
+                tags[tile.local?.stamp].orEmpty().split(' ').filter { it.isNotBlank() }.distinct().forEach { tag ->
+                    map.getOrPut(tag) { mutableListOf() }.add(tile)
+                }
+            }
+            map.filterValues { it.size>=2 }
+        }
+    }
+    var smartTag by remember(section) { mutableStateOf("") }
+    val tiles=remember(visible,album,query,terms,smart,smartTag) {
         val needle=PhotoLabels.normalize(query)
-        visible.filter { (album.isEmpty() || it.album==album) &&
+        if(smartTag.isNotBlank()) smart[smartTag].orEmpty() else visible.filter { (album.isEmpty() || it.album==album) &&
             (needle.isEmpty() || PhotoLabels.match(needle,terms[it.key].orEmpty())) }
     }
     val selected=tiles.filter { it.key in chosen }
@@ -341,12 +353,12 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     val groups=remember(tiles,today) { tiles.groupBy { label(it) } }
     val bin=section=="Papelera"
     val home=if(collections) "Álbumes" else "Todo"
-    val albumList=collections && section==home && album.isEmpty()
-    fun reset() { album="";section=home;privateOpen=false;query="";chosen=emptySet() }
-    BackHandler(chosen.isNotEmpty() || album.isNotEmpty() || section!=home || query.isNotEmpty()) {
+    val albumList=collections && section==home && album.isEmpty() && smartTag.isEmpty()
+    fun reset() { smartTag="";album="";section=home;privateOpen=false;query="";chosen=emptySet() }
+    BackHandler(chosen.isNotEmpty() || smartTag.isNotEmpty() || album.isNotEmpty() || section!=home || query.isNotEmpty()) {
         if(chosen.isNotEmpty()) chosen=emptySet() else reset()
     }
-    LaunchedEffect(section,album,query) {
+    LaunchedEffect(section,album,smartTag,query) {
         if(collections || searching || section!=home) state.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize()) {
@@ -374,7 +386,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             if(collections && !albumList || !collections && !searching && section!=home) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick={reset()}) {Symbol(Mark.Back,"Volver")}
-                    Text(album.ifEmpty { section },fontSize=18.sp,fontWeight=FontWeight.Medium)
+                    Text(smartTag.ifEmpty {album.ifEmpty { section }},fontSize=18.sp,fontWeight=FontWeight.Medium)
                 }
             }
         } else {
@@ -438,6 +450,16 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                         Row(Modifier.heightIn(min=64.dp).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
                             Symbol(mark,sizeDp=22,tint=MaterialTheme.colorScheme.primary)
                             Text(title,Modifier.padding(start=10.dp),fontSize=14.sp,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                if(smart.isNotEmpty()) item(span={GridItemSpan(maxLineSpan)}) {
+                    Column {
+                        Text("Por etiquetas",fontSize=18.sp,fontWeight=FontWeight.Medium)
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            smart.entries.sortedByDescending { it.value.size }.take(30).forEach { (tag,media)->
+                                AssistChip(onClick={smartTag=tag},label={Text("$tag · ${media.size}")})
+                            }
                         }
                     }
                 }

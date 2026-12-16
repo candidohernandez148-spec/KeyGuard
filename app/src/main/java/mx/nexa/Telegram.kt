@@ -11,7 +11,7 @@ import java.io.File
 
 fun obj(type:String,vararg fields:Pair<String,Any>) = json("@type" to type,*fields)
 class MessageMissing:IllegalStateException("Falta un mensaje en Telegram")
-class Telegram(private val ctx:Context,private val store:Secure,private val scope:CoroutineScope) {
+open class Telegram(private val ctx:Context,private val store:Secure,private val scope:CoroutineScope) {
     val connection=MutableStateFlow("")
     val stage=MutableStateFlow("Configurar API")
     val error=MutableStateFlow("")
@@ -60,7 +60,7 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
         }
         scope.launch { runCatching { call(obj("getOption","name" to "version")) } }
     }
-    suspend fun call(q:JSONObject):JSONObject {
+    open suspend fun call(q:JSONObject):JSONObject {
         check(client!=0) { "Sesión cerrada" }
         val n=seq.incrementAndGet()
         val d=CompletableDeferred<JSONObject>()

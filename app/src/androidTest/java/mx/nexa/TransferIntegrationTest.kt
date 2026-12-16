@@ -1,0 +1,103 @@
+package mx.nexa
+
+import android.net.Uri
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import kotlinx.coroutines.*
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONObject
+import org.junit.*
+
+class TransferIntegrationTest {
+    @get:Rule val screen=createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun encryptedTransferWithInterruptedDownload() {
+        val app=screen.activity.application as Drive
+        val isolated=object:ContextWrapper(app) {
+            override fun getSharedPreferences(name:String,mode:Int)=app.getSharedPreferences("fixture-"+name,mode)
+        }
+        val secrets=Secure(isolated)
+        secrets.clear()
+        secrets.put("key",randomKey().b64())
+        secrets.put("limit-cache","0")
+        val root=File(app.cacheDir,UUID.randomUUID().toString()).apply {mkdirs()}
+        val files=java.util.concurrent.ConcurrentHashMap<Long,JSONObject>()
+        val counter=AtomicInteger(1000)
+        var fail=-1L
+        val reads=java.util.concurrent.ConcurrentHashMap<Long,Int>()
+        val gateway=object:Telegram(isolated,secrets,app.scope) {
+            override suspend fun call(q:JSONObject):JSONObject {
+                return when(q.getString("@type")) {
+                    "sendMessage","editMessageMedia" -> {
+                        val id=if(q.has("message_id")) q.getLong("message_id") else counter.incrementAndGet().toLong()
+                        val data=q.getJSONObject("input_message_content")
+                        val source=File(data.getJSONObject("document").getJSONObject("document").getString("path"))
+                        val dest=source.copyTo(File(root,"block-$id"),overwrite=true)
+                        val content=obj("messageDocument","caption" to data.getJSONObject("caption"),
+                            "document" to json("document" to json("size" to dest.length(),"id" to id)))
+                        json("id" to id,"content" to content).also { files[id]=it }
+                    }
+                    "getMessage" -> files.getValue(q.getLong("message_id"))
+                    "downloadFile" -> {
+                        val id=q.getLong("file_id")
+                        if(id==fail) throw IOException("simulated interruption")
+                        reads[id]=(reads[id] ?: 0)+1
+                        json("local" to json("path" to File(root,"block-$id").path,"is_downloading_completed" to true))
+                    }
+                    else -> error("Unexpected request")
+                }
+            }
+        }
+        gateway.saved=90001
+        gateway.owner=90001
+        val vault=Vault(isolated,gateway,secrets)
+        val token="work-"+UUID.randomUUID().toString()
+        try {
+            runBlocking(Dispatchers.IO) {
+                val input=File(root,"source.bin")
+                input.outputStream().use { out->
+                    repeat(128){ out.write(ByteArray(65536){it.toByte()}) }
+                    out.write(byteArrayOf(10,20,30))
+                }
+                val original=Uri.fromFile(input)
+                vault.upload(original,"test")
+                val item=vault.entries.value.single()
+                Assert.assertEquals(2,item.parts.length())
+                Assert.assertEquals(3,files.size)
+                val first=item.parts.getLong(0)
+                val second=item.parts.getLong(1)
+                Assert.assertTrue(File(root,"block-$first").length()<input.length())
+                val duplicate=File(root,"copy.bin")
+                input.copyTo(duplicate)
+                vault.upload(Uri.fromFile(duplicate),"test")
+                Assert.assertEquals(3,files.size)
+                val output=File(root,"output.bin")
+                fail=second
+                val attempt=runCatching {vault.download(item,Uri.fromFile(output),token)}
+                Assert.assertTrue(attempt.exceptionOrNull() is IOException)
+                Assert.assertFalse(output.exists())
+                Assert.assertEquals(1,reads.getValue(first))
+                fail=-1
+                vault.download(item,Uri.fromFile(output),token)
+                Assert.assertEquals(1,reads.getValue(first))
+                Assert.assertEquals(isolated.hashLocal(original),isolated.hashLocal(Uri.fromFile(output)))
+                vault.edit(item,trash=System.currentTimeMillis())
+                vault.local()
+                val inTrash=vault.entries.value.single()
+                Assert.assertTrue(inTrash.trashed>0)
+                Assert.assertTrue(input.exists())
+                vault.edit(inTrash,trash=0)
+                Assert.assertEquals(0L,vault.entries.value.single().trashed)
+            }
+        } finally {
+            root.deleteRecursively()
+            File(app.cacheDir,token).deleteRecursively()
+            secrets.clear()
+        }
+    }
+}

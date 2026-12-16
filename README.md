@@ -73,3 +73,11 @@ Los canales previamente seleccionados se recuerdan por cuenta y se validan al el
 En Fotos desliza hacia arriba para ver detalles y hacia abajo para cerrar. El control lateral aparece en cronologías con más de 30 elementos y cuatro fechas distintas. Mantén pulsado y arrastra para añadir fotos a la selección. Desde un álbum, selecciona una foto y toca Usar de portada. Recuerdos muestra aniversarios. Selecciona imágenes propias locales y usa Etiquetar para obtener etiquetas generales mediante ML Kit en el teléfono. Los resultados pueden contener errores. Las fotos que solo están en Telegram quedan excluidas. Las etiquetas y portadas son locales.
 
 El editor guarda una nueva copia JPEG de hasta 3072 píxeles por lado. Permite girar, recortar al centro y ajustar brillo. Los PDF se leen por página tocando el nombre del archivo y Leer PDF. Para subir desde otra aplicación usa Compartir → NexaDrive y confirma el destino. Mantén la app abierta hasta que termine el envío si el archivo usa permisos temporales. Con biometría activa, la interfaz vuelve a bloquearse al pasar a segundo plano y tras dos minutos de inactividad.
+
+### Descargas, álbumes automáticos y pruebas
+
+Guardar en Archivos crea un trabajo para el destino elegido mediante el selector de Android. La cola conserva las referencias cifradas. Una descarga interrumpida reutiliza los bloques autenticados de su carpeta temporal mientras Android no los haya expulsado. Necesita espacio temporal además del archivo que se exportará. La exportación no se escribe hasta verificar todos los bloques. Quitar el trabajo elimina sus temporales. Si el proveedor de archivos no conserva permisos tendrás que elegir la ubicación nuevamente.
+
+Colecciones → Por etiquetas reúne dos o más fotos con una etiqueta común cuando ya has ejecutado Etiquetar sobre imágenes propias. No se envían fotografías a un modelo en la nube. El permiso local de acceso a imágenes sigue siendo necesario.
+
+La prueba de instalación usa el binario Release con firma temporal. La navegación, la migración, la lectura del índice exportado y la transferencia con interrupción se prueban en la variante de instrumentación con datos de prueba. La integración de transferencias utiliza un transporte simulado para no depender de una cuenta real. La publicación estable y las pruebas con Telegram real se gestionan por separado.

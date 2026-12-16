@@ -392,12 +392,47 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         current(e)
         file.outputStream().use { stream(e,it) }
     }
-    suspend fun download(e:Entry,uri:Uri) {
+    suspend fun download(e:Entry,uri:Uri,token:String) {
+        require(token.matches(Regex("work-[a-f0-9-]{36}")))
+        current(e)
+        val folder=File(ctx.cacheDir,token).apply { check(isDirectory || mkdirs()) }
+        val secret=key
+        val digest=MessageDigest.getInstance("SHA-256")
+        val start=android.os.SystemClock.elapsedRealtime()
+        var count=0L
+        // Each completed part is a standalone authenticated checkpoint, not a plaintext export.
+        for(i in 0 until e.parts.length()) {
+            checkpoint()
+            val part=File(folder,i.toString())
+            val aad=Rules.part(e.uid,i).toByteArray()
+            val existing=if(part.exists()) runCatching {Engine.transform(secret,part.readBytes(),aad,true)}.getOrNull() else null
+            val bytes=existing ?: block(e,i,false)
+            if(existing==null) {
+                val tmp=File(folder,"pending")
+                tmp.writeBytes(Engine.transform(secret,bytes,aad,false))
+                check(tmp.renameTo(part)) { "No se pudo guardar el bloque temporal" }
+            }
+            digest.update(bytes)
+            count+=bytes.size
+            tick(e.name,count,e.size,start)
+            progress.value="Descarga · ${i+1} de ${e.parts.length()}"
+        }
+        check(count==e.size && digest.digest().b64()==e.hash) { "Fallo de integridad SHA-256" }
+        checkpoint()
         current(e)
         val cr=ctx.contentResolver
         val out=requireNotNull(cr.openOutputStream(uri,"wt"))
-        try { out.use { stream(e,it) } }
-        catch(t:Throwable) {
+        try {
+            out.use { output ->
+                for(i in 0 until e.parts.length()) {
+                    currentCoroutineContext().ensureActive()
+                    val bytes=Engine.transform(secret,File(folder,i.toString()).readBytes(),Rules.part(e.uid,i).toByteArray(),true)
+                    output.write(bytes)
+                    digest.update(bytes)
+                }
+            }
+            check(digest.digest().b64()==e.hash)
+        } catch(t:Throwable) {
             runCatching { cr.openOutputStream(uri,"wt")?.close() }
             throw t
         }
