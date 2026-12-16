@@ -33,21 +33,29 @@ fun StreamVideo(vault:Vault,entry:Entry) {
     var ready by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
     var position by remember { mutableFloatStateOf(0f) }
+    var speed by remember { mutableFloatStateOf(1f) }
+    val marker="play-"+entry.uid
     var duration by remember { mutableIntStateOf(1) }
     var aspect by remember { mutableFloatStateOf(1.77f) }
     val scope=rememberCoroutineScope()
     DisposableEffect(player) {
         val life=(ctx as? LifecycleOwner)?.lifecycle
-        val observer=LifecycleEventObserver { _,evt->if(evt==Lifecycle.Event.ON_PAUSE && ready && playing) {player.pause();playing=false} }
+        val observer=LifecycleEventObserver { _,evt->if(evt==Lifecycle.Event.ON_PAUSE && ctx !is Cinema && ready && playing) {player.pause();playing=false} }
         life?.addObserver(observer)
         player.setOnPreparedListener {
             ready=true
             duration=it.duration.coerceAtLeast(1)
+            position=(vault.store.read(marker)?.toIntOrNull() ?: 0).coerceIn(0,duration).toFloat()
+            if(position>0) it.seekTo(position.toInt())
             if(it.videoHeight>0) aspect=it.videoWidth.toFloat()/it.videoHeight
         }
         player.setOnCompletionListener { playing=false;position=0f;it.seekTo(0) }
         player.setOnErrorListener { _,_,_->failed=true;ready=false;playing=false;true }
-        onDispose { life?.removeObserver(observer);source.close();player.release() }
+        onDispose {
+            life?.removeObserver(observer)
+            if(ready) runCatching { vault.store.put(marker,if(position+2000<duration) position.toInt().toString() else "0") }
+            source.close();player.release()
+        }
     }
     LaunchedEffect(playing) {while(playing) { position=player.currentPosition.toFloat();delay(400) }}
     Column(horizontalAlignment=Alignment.CenterHorizontally) {
@@ -77,6 +85,10 @@ fun StreamVideo(vault:Vault,entry:Entry) {
                 TextButton(onClick={if(playing) player.pause() else player.start();playing=!playing}) {
                     Text(if(playing) "Pausa" else "Reproducir",color=androidx.compose.ui.graphics.Color.White)
                 }
+                TextButton(enabled=playing,onClick={
+                    val desired=when(speed){1f->1.25f;1.25f->1.5f;1.5f->2f;else->1f}
+                    runCatching { player.playbackParams=player.playbackParams.setSpeed(desired);speed=desired }
+                }) { Text("${speed}×",color=androidx.compose.ui.graphics.Color.White) }
                 Slider(position,{position=it;player.seekTo(it.toInt())},valueRange=0f..duration.toFloat(),modifier=Modifier.weight(1f))
             }
         }

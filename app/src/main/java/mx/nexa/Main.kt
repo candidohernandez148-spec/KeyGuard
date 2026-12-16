@@ -2,6 +2,9 @@ package mx.nexa
 
 import android.content.Intent
 import androidx.work.WorkInfo
+import androidx.paging.*
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
 import android.net.Uri
 import android.os.Bundle
 import android.text.format.Formatter
@@ -48,7 +51,7 @@ class Main:FragmentActivity() {
     private val lock=Runnable { if(app.pin.value) unlocked=false }
     private fun armTimeout() {
         window.decorView.removeCallbacks(lock)
-        if(unlocked && app.pin.value) window.decorView.postDelayed(lock,120000L)
+        if(unlocked && app.pin.value) window.decorView.postDelayed(lock,(app.secrets.read("timeout")?.toLongOrNull() ?: 2L).coerceIn(1,15)*60000L)
     }
     override fun onStop() {
         window.decorView.removeCallbacks(lock)
@@ -60,7 +63,9 @@ class Main:FragmentActivity() {
             override fun onAuthenticationSucceeded(r:BiometricPrompt.AuthenticationResult) { success();armTimeout() }
             override fun onAuthenticationError(code:Int,msg:CharSequence) { app.td.error.value=msg.toString() }
         })
-        prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Desbloquear NexaDrive").setNegativeButtonText("Cancelar").build())
+        prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Desbloquear NexaDrive").setAllowedAuthenticators(
+            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        ).build())
     }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -236,6 +241,23 @@ class Main:FragmentActivity() {
                 tab=1
             }
         }
+        var restoreSet by remember { mutableStateOf(emptyList<Entry>()) }
+        var restoreOwner by remember { mutableLongStateOf(0L) }
+        var confirmRestore by remember { mutableStateOf(false) }
+        val tree=rememberLauncherForActivityResult(OpenDocumentTree()){ uri ->
+            val snapshot=restoreSet
+            val chat=restoreOwner
+            restoreSet=emptyList()
+            if(uri!=null && snapshot.isNotEmpty() && chat==app.td.owner) {
+                app.task("Restaurar copias"){ restoreCopies(uri,chat,snapshot) }
+                tab=1
+            }
+        }
+        if(confirmRestore) AlertDialog(onDismissRequest={confirmRestore=false},
+            title={Text("Descargar biblioteca")},
+            text={Text("Se crearán copias de ${restoreSet.size} archivos activos en una carpeta nueva. Se excluyen los privados y la papelera. Necesitas ${Formatter.formatFileSize(this@Main,restoreSet.sumOf { it.size })} y espacio temporal. Mantén la app abierta.")},
+            confirmButton={TextButton(onClick={confirmRestore=false;tree.launch(null)}){Text("Elegir carpeta")}},
+            dismissButton={TextButton(onClick={confirmRestore=false;restoreSet=emptyList()}){Text("Cancelar")}})
         var sort by remember { mutableIntStateOf(0) }
         val tabs=listOf("Nube","Transferencias","Ajustes","Fotos","Colecciones","Buscar")
         val switchTab:(Int)->Unit={ tab=it;show=false;invite="" }
@@ -268,6 +290,9 @@ class Main:FragmentActivity() {
                             TextButton(onClick={tab=1}) {Text("Transferencias")}
                             TextButton(onClick={tab=2}) {Text("Respaldo")}
                         }
+                        if(!bin && entries.isNotEmpty()) TextButton(enabled=!busy,onClick={
+                            restoreSet=entries;restoreOwner=app.td.owner;confirmRestore=true
+                        }) {Text("Descargar biblioteca")}
                         Field("Buscar archivos",search){search=it}
                         Field("Carpeta de destino · vacía para ver todo",folder){folder=it}
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -287,9 +312,13 @@ class Main:FragmentActivity() {
                                 else -> filtered
                             }
                         }
+                        val pages=remember(visible) {
+                            Pager(PagingConfig(pageSize=64,enablePlaceholders=false)) { CloudPages(visible) }.flow
+                        }.collectAsLazyPagingItems()
                         LazyColumn {
                             if(visible.isEmpty()) item { Text("Sin archivos aquí. Sube documentos o sincroniza tu bóveda.",Modifier.padding(vertical=18.dp)) }
-                            items(visible,key={it.id}) { e ->
+                            items(pages.itemCount,key=pages.itemKey { it.id }) { index ->
+                                val e=pages[index] ?: return@items
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f).clickable(enabled=!busy && !bin) {
                                         editing=e;rename=e.name;move=e.folder
@@ -322,6 +351,15 @@ class Main:FragmentActivity() {
                         if(busy && !paused && vault.meter.collectAsState().value==null) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(busy) OutlinedButton(onClick={vault.paused.value=!paused}){ Text(if(paused) "Reanudar" else "Pausar tras el bloque") }
                         if(busy || uploads.isNotEmpty()) TextButton(onClick={app.stop()}) { Text("Cancelar transferencias") }
+                        var showRecent by remember { mutableStateOf(false) }
+                        TextButton(onClick={showRecent=true}) { Text("Historial de transferencias") }
+                        if(showRecent) {
+                            val recent=remember { vault.recent() }
+                            AlertDialog(onDismissRequest={showRecent=false},title={Text("Últimas transferencias")},
+                                text={ LazyColumn { if(recent.isEmpty()) item {Text("Sin actividad reciente")}
+                                    items(recent) {Text(it,Modifier.padding(vertical=6.dp),fontSize=13.sp)} } },
+                                confirmButton={TextButton(onClick={showRecent=false}){Text("Cerrar")}})
+                        }
                         Text("Transferencias pendientes · ${uploads.size}",fontWeight=FontWeight.Bold)
                         LazyColumn(Modifier.weight(1f)) {
                             items(uploads,key={it.token}) { row ->
@@ -434,10 +472,10 @@ class Main:FragmentActivity() {
                                 app.pin.value=!pin
                                 app.secrets.put("bio",if(pin) "no" else "yes")
                             }
-                        }){Text(if(pin) "Desactivar biometría" else "Activar biometría")}
+                        }){Text(if(pin) "Desactivar bloqueo" else "Activar bloqueo con huella o clave del teléfono")}
                         OutlinedButton(onClick={show=!show}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.5.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.6.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={logout=true}){Text("Cerrar sesión y borrar datos locales")}
                     }
                 }

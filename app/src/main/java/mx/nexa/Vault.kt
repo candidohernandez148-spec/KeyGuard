@@ -39,6 +39,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
     val database=EncryptedIndex(ctx,store)
     val blocks=Blocks(ctx,store)
     val meter=MutableStateFlow<TransferMeter?>(null)
+    val verified=MutableStateFlow<Set<String>>(emptySet())
     val report=MutableStateFlow("")
     private fun tick(name:String,done:Long,total:Long,start:Long) {
         val speed=TransferTools.rate(done,android.os.SystemClock.elapsedRealtime()-start)
@@ -77,6 +78,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         return Cache(files,store.read("stars")?.split(',')?.toSet() ?: emptySet())
     }
     fun applyLocal(cache:Cache) {
+        verified.value=emptySet()
         entries.value=cache.files
         stars.value=cache.favorites
     }
@@ -181,7 +183,9 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
     }
     private suspend fun commit(meta:JSONObject) {
         val id=push(meta.toString().toByteArray(),INDEX)
-        save(listOf(unpack(id,meta))+entries.value)
+        val added=unpack(id,meta)
+        save(listOf(added)+entries.value)
+        history("Subida",added)
     }
     // This encrypted, per-destination ledger outlives the 30-day cloud trash.
     private val exclusionsKey get()=CloudRemoval.exclusionKey(td.saved,td.owner)
@@ -369,17 +373,20 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         return hash
     }
     suspend fun audit() {
+        val passed=mutableSetOf<String>()
+        verified.value=emptySet()
         var faults=0
         var checked=0
         val list=entries.value.filter { it.trashed==0L }
         for(e in list) {
             checkpoint()
-            try { current(e);stream(e,null);checked++ }
+            try { current(e);stream(e,null);checked++;passed.add(e.uid) }
             catch(_:MessageMissing) { faults++ }
             catch(_:SecurityException) { faults++ }
             catch(_:IllegalArgumentException) { faults++ }
             report.value="Verificados $checked de ${list.size} · Incidencias $faults"
         }
+        verified.value=passed.toSet()
         if(list.isEmpty()) report.value="La bóveda no tiene archivos activos."
         store.put("audit-${td.owner}",report.value)
     }
@@ -427,6 +434,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
                 }
             }
             check(digest.digest().b64()==e.hash)
+            history("Descarga",e)
         } catch(t:Throwable) {
             runCatching { cr.openOutputStream(uri,"wt")?.close() }
             throw t

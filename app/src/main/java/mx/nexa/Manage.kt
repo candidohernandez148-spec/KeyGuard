@@ -54,6 +54,15 @@ fun ControlPanel(app:Drive,close:()->Unit) {
     var mobile by remember { mutableIntStateOf(store.read("limit-mobile")?.toIntOrNull() ?: 0) }
     var input by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    var serial by remember { mutableStateOf(store.read("lanes")=="1") }
+    var cap by remember { mutableIntStateOf(store.read("limit-all")?.toIntOrNull() ?: 0) }
+    var idle by remember { mutableIntStateOf(store.read("timeout")?.toIntOrNull() ?: 2) }
+    val saveOptions=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
+        if(uri!=null) app.task("Guardar ajustes"){ settings(uri,false);report.value="Ajustes cifrados guardados" }
+    }
+    val loadOptions=rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        if(uri!=null) app.task("Recuperar ajustes"){ settings(uri,true);report.value="Reabre la app y confirma la programación de respaldos." }
+    }
     var audit by remember { mutableStateOf(false) }
     val export=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
         if(uri!=null) app.task("Exportar índice"){this.export(uri)}
@@ -99,6 +108,13 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     }
                     HorizontalDivider()
                     Text("Transferencias",fontWeight=FontWeight.Bold)
+                    OutlinedButton(onClick={serial=!serial;store.put("lanes",if(serial) "1" else "auto")}) {
+                        Text(if(serial) "Un bloque a la vez" else "Automático · Hasta dos bloques")
+                    }
+                    OutlinedButton(onClick={
+                        cap=when(cap) {0->512;512->1024;1024->2048;else->0}
+                        store.put("limit-all",cap.toString())
+                    }) {Text(if(cap==0) "Todas las redes · Sin límite general" else "Límite general · $cap KiB/s por bloque")}
                     Toggle("Evitar subidas idénticas",store.read("dedup")!="off",!busy) { store.put("dedup",if(it) "on" else "off") }
                     Toggle("Sincronizar al reconectar en red sin límite",store.read("reconnect")!="off",true) {store.put("reconnect",if(it) "on" else "off")}
                     Toggle("Respaldos automáticos solo al cargar",store.read("charging")=="yes",!busy) { enabled->
@@ -113,6 +129,14 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     Text("Velocidad media aproximada por bloque. No limita otros mensajes de Telegram.",fontSize=12.sp)
                     HorizontalDivider()
                     Text("Seguridad y recuperación",fontWeight=FontWeight.Bold)
+                    OutlinedButton(onClick={idle=when(idle){1->2;2->5;5->15;else->1};store.put("timeout",idle.toString())}){
+                        Text("Bloqueo por inactividad · $idle min")
+                    }
+                    Text("Ajustes cifrados con tu clave. No incluyen sesión, clave, destinos ni permisos.",fontSize=13.sp)
+                    Row {
+                        TextButton(enabled=!busy,onClick={saveOptions.launch("NexaDrive.nxs")}){Text("Guardar ajustes")}
+                        TextButton(enabled=!busy,onClick={loadOptions.launch(arrayOf("*/*"))}){Text("Recuperar ajustes")}
+                    }
                     OutlinedTextField(input,{input=it},singleLine=true,label={Text("Clave de recuperación")},visualTransformation=PasswordVisualTransformation())
                     TextButton(onClick={message=if(v.verifyKey(input)) "La clave coincide" else "La clave no coincide";input=""}){Text("Verificar clave")}
                     if(message.isNotBlank()) Text(message)

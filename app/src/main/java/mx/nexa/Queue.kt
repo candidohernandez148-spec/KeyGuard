@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.*
 import org.json.JSONObject
 import java.security.MessageDigest
 
-data class UploadRow(val token:String,val label:String,val owner:Long,val state:WorkInfo.State?,val attempt:Int)
+data class UploadRow(val token:String,val label:String,val owner:Long,val state:WorkInfo.State?,val attempt:Int,val stamp:String="")
 
 class Queue(private val app:Drive) {
     private val manager=WorkManager.getInstance(app)
@@ -28,7 +28,7 @@ class Queue(private val app:Drive) {
                 val data=JSONObject(raw)
                 val info=byToken[token]
                 UploadRow(token,(if(data.has("download")) "↓ " else "↑ ")+data.optString("name","Archivo"),data.getLong("owner"),info?.state,
-                    info?.runAttemptCount ?: 0)
+                    info?.runAttemptCount ?: 0,data.optString("source"))
             }.sortedBy { it.state!=WorkInfo.State.RUNNING }
         }.collect { rows.value=it }
     }
