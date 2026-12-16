@@ -77,7 +77,12 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
         }
         scope.launch { runCatching { call(obj("getOption","name" to "version")) } }
     }
+    @Volatile private var retryAfter=0L
     open suspend fun call(q:JSONObject):JSONObject {
+        if(q.optString("@type") in setOf("getMessage","getChatHistory","sendMessage","editMessageMedia","downloadFile","deleteMessages")) {
+            val remaining=retryAfter-android.os.SystemClock.elapsedRealtime()
+            if(remaining>0) delay(remaining)
+        }
         check(client!=0) { "Sesión cerrada" }
         val n=seq.incrementAndGet()
         val d=CompletableDeferred<JSONObject>()
@@ -87,6 +92,10 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
             val result=withTimeout(300000){ d.await() }
             if(result.optString("@type")=="error") {
                 val code=result.optInt("code")
+                if(code==429) {
+                    val wait=Regex("(?i)(?:retry after |FLOOD_WAIT_)([0-9]+)").find(result.optString("message"))?.groupValues?.get(1)?.toLongOrNull() ?: 60L
+                    retryAfter=android.os.SystemClock.elapsedRealtime()+1000L*wait.coerceIn(1,86400)
+                }
                 if(q.optString("@type")=="checkChatInviteLink")
                     throw IllegalArgumentException(Invite.failure(code,result.optString("message")))
                 if(code==404 && q.optString("@type")=="loadChats") return obj("ok")
@@ -109,7 +118,7 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
                 "use_file_database" to true,"use_chat_info_database" to true,"use_message_database" to true,
                 "api_id" to cfg.getInt("id"),"api_hash" to cfg.getString("hash"),
                 "system_language_code" to "es","device_model" to android.os.Build.MODEL,
-                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.6.0"))
+                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.7.0"))
             "authorizationStateWaitPhoneNumber" -> stage.value="Teléfono"
             "authorizationStateWaitCode" -> stage.value="Código"
             "authorizationStateWaitPassword" -> stage.value="Contraseña 2FA"

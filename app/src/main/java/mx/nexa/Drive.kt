@@ -93,6 +93,9 @@ class Drive:Application(),coil.ImageLoaderFactory {
     private fun open() {
         vault.local()
         ready.value=true
+        if(secrets.read("rebuild-${td.saved}-${td.owner}")=="yes") {
+            act { vault.runTask("Reconstruir índice"){ vault.sync(force=true,auto=true) } }
+        }
     }
     fun task(label:String,block:suspend Vault.()->Unit) {
         if(job?.isActive==true || vault.busy.value) return
@@ -157,6 +160,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
         notice.value=""
         stop()
         uploads.saved.value=null
+        deviceSync(false)
         releaseAlerts(false)
         scheduleReview(false)
         backups(null)

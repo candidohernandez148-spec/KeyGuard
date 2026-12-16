@@ -44,7 +44,7 @@ class ReliabilityTest {
         assertTrue(Reliability.canRetry(0,IOException()))
         assertTrue(Reliability.canRetry(1,TelegramFailure(503,"")))
         assertFalse(Reliability.canRetry(2,IOException()))
-        assertFalse(Reliability.canRetry(0,TelegramFailure(429,"")))
+        assertTrue(Reliability.canRetry(0,TelegramFailure(429,"")))
         assertFalse(Reliability.canRetry(0,SecurityException()))
     }
 }

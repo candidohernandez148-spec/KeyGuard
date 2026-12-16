@@ -79,3 +79,36 @@ class ReviewWorker(ctx:Context,p:WorkerParameters):CoroutineWorker(ctx,p) {
         }
     }
 }
+
+fun Drive.deviceSync(enabled:Boolean) {
+    secrets.put("device-sync",if(enabled) "yes" else "no")
+    val wm=WorkManager.getInstance(this)
+    if(!enabled) {wm.cancelUniqueWork("device-sync");return}
+    val work=PeriodicWorkRequestBuilder<SyncWorker>(30,TimeUnit.MINUTES)
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build())
+        .build()
+    wm.enqueueUniquePeriodicWork("device-sync",ExistingPeriodicWorkPolicy.UPDATE,work)
+}
+class SyncWorker(ctx:Context,p:WorkerParameters):CoroutineWorker(ctx,p) {
+    override suspend fun doWork():Result {
+        val app=applicationContext as Drive
+        if(app.secrets.read("device-sync")!="yes") return Result.success()
+        return try {
+            withTimeout(60000) { app.ready.first { it } }
+            withContext(Dispatchers.IO) {
+                app.vault.runTask("Sincronización") {
+                    val v=app.vault
+                    val now=System.currentTimeMillis()
+                    val last=app.secrets.read(v.scopeName("deep"))?.toLongOrNull() ?: 0L
+                    val deep=now-last>21600000L
+                    v.sync(force=deep,auto=true)
+                    if(deep) app.secrets.put(v.scopeName("deep"),now.toString())
+                }
+            }
+            Result.success()
+        } catch(e:Exception) {
+            if(e is CancellationException && e !is TimeoutCancellationException) throw e
+            if(runAttemptCount<3) Result.retry() else Result.failure()
+        }
+    }
+}

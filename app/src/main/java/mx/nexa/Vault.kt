@@ -67,9 +67,12 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
     fun thumbnail(e:Entry):ByteArray?=runCatching {
         Engine.transform(key,thumbFile(e.uid).readBytes(),("preview/"+e.uid).toByteArray(),true)
     }.getOrNull()
-    private fun save(list:List<Entry>) {
+    internal fun save(list:List<Entry>) {
         database.persist(td.saved,td.owner,key,entries.value,list)
         entries.value=list
+        val legacy=stars.value
+        stars.value=list.filter { it.meta.optBoolean("star",it.uid in legacy) }.map { it.uid }.toSet()
+        recordUsage(list)
     }
     data class Cache(val files:List<Entry>,val favorites:Set<String>)
     fun readLocal(chatId:Long):Cache {
@@ -79,13 +82,11 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
     fun applyLocal(cache:Cache) {
         verified.value=emptySet()
         entries.value=cache.files
-        stars.value=cache.favorites
+        stars.value=cache.files.filter { it.meta.optBoolean("star",it.uid in cache.favorites) }.map {it.uid}.toSet()
     }
     fun local()=applyLocal(readLocal(td.owner))
-    fun star(e:Entry) {
-        val old=stars.value
-        stars.value=if(e.uid in old) old-e.uid else old+e.uid
-        store.put("stars",stars.value.joinToString(","))
+    suspend fun star(e:Entry) {
+        edit(e,favorite=e.uid !in stars.value)
     }
     suspend fun runTask(label:String,block:suspend ()->Unit) = mutex.withLock {
         meter.value=null
@@ -96,6 +97,13 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
             progress.value="$label · Completado"
         } catch(e:Throwable) {
             progress.value="$label · Interrumpido"
+            if(e !is CancellationException) runCatching {
+                val k=scopeName("incidents")
+                val rows=JSONArray(store.read(k) ?: "[]")
+                rows.put("${java.util.Date()} · $label · ${e.javaClass.simpleName}")
+                while(rows.length()>20) rows.remove(0)
+                store.put(k,rows.toString())
+            }
             throw e
         } finally { paused.value=false;busy.value=false;meter.value=null }
     }
@@ -165,7 +173,10 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         if(complete && skipped==0) {
             val now=System.currentTimeMillis()
             if(full || stopped) store.put("watermark-$chat",high.toString())
-            if(full) store.put("full-$chat",now.toString())
+            if(full) {
+                store.put("full-$chat",now.toString())
+                store.remove("rebuild-${td.saved}-$chat")
+            }
             if(!full || auto) return
             for(item in recovered.values.filter { GalleryRules.expired(it.trashed,now,it.trashDays) }) {
                 checkpoint()
@@ -173,7 +184,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
             }
         }
     }
-    private suspend fun push(bytes:ByteArray,tag:String,replace:Long?=null):Long {
+    internal suspend fun push(bytes:ByteArray,tag:String,replace:Long?=null):Long {
         val file=File.createTempFile("nx-", ".bin",ctx.cacheDir)
         try {
             file.writeBytes(Engine.transform(key,bytes,tag.toByteArray(),false))
@@ -308,7 +319,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         if(manualAt>0) allowAgain(hash,size)
         store.remove(stamp)
     }
-    private suspend fun current(e:Entry):JSONObject {
+    internal suspend fun current(e:Entry):JSONObject {
         check(entries.value.any { it.id==e.id && it.uid==e.uid }) { "Selecciona el destino original." }
         td.verifyDestination()
         val raw=td.read(td.message(e.id),INDEX)
@@ -319,10 +330,10 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         return fresh
     }
     fun retentionDays()=GalleryRules.days(store.read("trash-days")?.toIntOrNull() ?: 30)
-    suspend fun edit(e:Entry,name:String=e.name,folder:String=e.folder,hidden:Boolean=e.privateItem,trash:Long=e.trashed) {
+    suspend fun edit(e:Entry,name:String=e.name,folder:String=e.folder,hidden:Boolean=e.privateItem,trash:Long=e.trashed,favorite:Boolean=e.uid in stars.value) {
         val meta=current(e)
         if(trash>0 && e.trashed==0L) meta.put("trashDays",retentionDays())
-        meta.put("name",Rules.safeName(name)).put("folder",folder.trim().take(100)).put("private",hidden)
+        meta.put("star",favorite).put("name",Rules.safeName(name)).put("folder",folder.trim().take(100)).put("private",hidden)
             .put("trash",trash).put("rev",UUID.randomUUID().toString()).put("date",e.date)
         push(meta.toString().toByteArray(),INDEX,e.id)
         if(trash>0) rememberRemoval(e,trash)

@@ -167,7 +167,7 @@ private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,sli
                 IconButton(onClick=close){ Symbol(Mark.Back,"Volver",tint=Color.White) }
                 Text(date,Modifier.weight(1f),maxLines=1,color=Color.White,fontSize=15.sp)
                 tile.cloud?.let { e->
-                    IconButton(onClick={app.vault.star(e)}) {
+                    IconButton(enabled=e.trashed==0L,onClick={app.task("Favorito"){star(e)}}) {
                         Symbol(Mark.Heart,"Favorito",tint=if(e.uid in favorites) Color(0xFFFFACC2) else Color.White,heavy=e.uid in favorites)
                     }
                 }

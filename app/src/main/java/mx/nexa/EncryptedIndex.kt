@@ -34,7 +34,14 @@ class EncryptedIndex(private val context:Context,private val store:Secure) {
             })
             store.remove(legacy)
         }
-        return dao.load(s).map { decode(it,key) }
+        var damaged=false
+        val result=dao.load(s).mapNotNull { row ->
+            try { decode(row,key) } catch(_:SecurityException) {damaged=true;null}
+            catch(_:org.json.JSONException) {damaged=true;null}
+            catch(_:IllegalArgumentException) {damaged=true;null}
+        }
+        if(damaged) store.put("rebuild-$account-$chat","yes")
+        return result
     }
 
     fun persist(account:Long,chat:Long,key:ByteArray,old:List<Entry>,next:List<Entry>) {

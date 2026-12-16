@@ -40,30 +40,66 @@ fun Vault.recent():List<String> {
     }
 }
 
+// Keep the immutable selection separate from the small, frequently updated cursor.
+fun Vault.resumeKey()=scopeName("restore-v2")
+fun Vault.forgetRestore() {
+    store.remove(resumeKey())
+    store.remove(resumeKey()+"-selection")
+}
 suspend fun Vault.restoreCopies(tree:Uri,chat:Long,requested:List<Entry>) {
-    check(chat==td.owner && requested.isNotEmpty())
+    check(chat==td.owner && requested.isNotEmpty() && store.read(resumeKey())==null)
     val cr=ctx.contentResolver
+    cr.takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
     val root=Docs.buildDocumentUriUsingTree(tree,Docs.getTreeDocumentId(tree))
-    fun create(parent:Uri,mime:String,name:String)=requireNotNull(Docs.createDocument(cr,parent,mime,name))
-    val dir=Docs.Document.MIME_TYPE_DIR
-    val target=create(root,dir,"NexaDrive-"+System.currentTimeMillis())
-    val folders=mutableMapOf<String,Uri>()
-    var done=0
-    for(e in requested) {
+    val target=requireNotNull(Docs.createDocument(cr,root,Docs.Document.MIME_TYPE_DIR,"NexaDrive-"+System.currentTimeMillis()))
+    val plan=JSONArray()
+    requested.forEach { e -> require(!e.privateItem && e.trashed==0L);plan.put(json("id" to e.id,"uid" to e.uid,"hash" to e.hash)) }
+    store.put(resumeKey()+"-selection",plan.toString())
+    store.put(resumeKey(),json("dir" to target.toString(),"next" to 0,"folders" to JSONObject()).toString())
+    resumeCopies()
+}
+suspend fun Vault.resumeCopies() {
+    val k=resumeKey()
+    val state=JSONObject(requireNotNull(store.read(k)))
+    val plan=JSONArray(requireNotNull(store.read(k+"-selection")))
+    val lookup=entries.value.associateBy {it.id}
+    val root=Uri.parse(state.getString("dir"))
+    val dirs=state.getJSONObject("folders")
+    val cr=ctx.contentResolver
+    for(i in state.getInt("next") until plan.length()) {
         currentCoroutineContext().ensureActive()
-        check(chat==td.owner && !e.privateItem && e.trashed==0L)
-        val active=entries.value.firstOrNull { it.id==e.id && it.uid==e.uid && it.hash==e.hash }
-        check(active!=null && !active.privateItem && active.trashed==0L)
-        val parent=folders.getOrPut(e.folder) { create(target,dir,Rules.safeName(e.folder.ifBlank { "General" })) }
-        val token="work-"+UUID.randomUUID()
-        try {
-            report.value="Restaurando ${done+1} de ${requested.size}"
-            val uri=create(parent,e.mime,Rules.safeName(e.name))
+        check(k==resumeKey())
+        val item=plan.getJSONObject(i)
+        val e=lookup[item.getLong("id")]
+        check(e!=null && e.uid==item.getString("uid") && e.hash==item.getString("hash") && !e.privateItem && e.trashed==0L) { "Cambió la biblioteca. Revisa el lote antes de iniciar otro." }
+        report.value="Restauración · ${i+1} de ${plan.length()}"
+        if(!dirs.has(e.folder)) {
+            val folder=requireNotNull(Docs.createDocument(cr,root,Docs.Document.MIME_TYPE_DIR,Rules.safeName(e.folder.ifBlank {"General"})))
+            dirs.put(e.folder,folder.toString())
+            store.put(k,state.toString())
+        }
+        if(!state.has("token")) {
+            state.put("token","work-"+UUID.randomUUID())
+            store.put(k,state.toString())
+        }
+        val token=state.getString("token")
+        require(token.matches(Regex("work-[a-f0-9-]{36}")))
+        val previous=state.optString("output").takeIf { it.isNotEmpty() }?.let { Uri.parse(it) }
+        if(previous==null || runCatching { ctx.hashLocal(previous) }.getOrNull()!=e.hash) {
+            val uri=requireNotNull(Docs.createDocument(cr,Uri.parse(dirs.getString(e.folder)),e.mime,Rules.safeName(e.name)))
+            state.put("output",uri.toString())
+            store.put(k,state.toString())
             download(e,uri,token)
-            done++
-        } finally { File(ctx.cacheDir,token).deleteRecursively() }
+            check(ctx.hashLocal(uri)==e.hash) { "No se pudo verificar el archivo recuperado." }
+        }
+        state.remove("output")
+        state.remove("token")
+        state.put("next",i+1)
+        store.put(k,state.toString())
+        File(ctx.cacheDir,token).deleteRecursively()
     }
-    report.value="Restauración completa · $done archivos"
+    forgetRestore()
+    report.value="Restauración completa · ${plan.length()} archivos"
 }
 
 private val options=listOf("interval","backup-hour","backup-minute","charging","wifi","limit-cache","limit-mobile","lanes","dedup","trash-days","reconnect","limit-all","timeout")

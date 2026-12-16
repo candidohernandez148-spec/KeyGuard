@@ -6,7 +6,7 @@ import kotlinx.coroutines.delay
 object Reliability {
     fun destination(saved:Long,previous:Long?)=previous?.takeIf { it<0L } ?: saved
     fun canRetry(attempt:Int,cause:Throwable)=attempt<2 && (cause is java.io.IOException ||
-        cause is kotlinx.coroutines.TimeoutCancellationException || (cause is TelegramFailure && cause.code in 500..599))
+        cause is kotlinx.coroutines.TimeoutCancellationException || (cause is TelegramFailure && (cause.code==429 || cause.code in 500..599)))
 
     // An empty page is not confirmation of deletion. Keep cached IDs until a separate check.
     suspend fun <T> scan(

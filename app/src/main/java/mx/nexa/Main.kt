@@ -171,6 +171,12 @@ class Main:FragmentActivity() {
         val all by vault.entries.collectAsState()
         var bin by remember { mutableStateOf(false) }
         val entries=remember(all,bin) { all.filter { GalleryRules.permitted(it.privateItem,false,it.trashed>0,bin) } }
+        var fix by remember { mutableStateOf<Entry?>(null) }
+        val original=rememberLauncherForActivityResult(OpenDocument()) { uri ->
+            val file=fix
+            fix=null
+            if(file!=null && uri!=null) app.task("Reparación"){ repair(file,uri) }
+        }
         var editing by remember { mutableStateOf<Entry?>(null) }
         var rename by remember { mutableStateOf("") }
         var move by remember { mutableStateOf("") }
@@ -332,7 +338,12 @@ class Main:FragmentActivity() {
                             TextButton(onClick={tab=1}) {Text("Transferencias")}
                             TextButton(onClick={tab=2}) {Text("Respaldo")}
                         }
-                        if(!bin && entries.isNotEmpty()) TextButton(enabled=!busy,onClick={
+                        val pendingRestore=remember(busy,location,tab) { app.secrets.read(vault.resumeKey())!=null }
+                        if(pendingRestore) Row {
+                            TextButton(enabled=!busy,onClick={app.task("Reanudar biblioteca"){resumeCopies()};tab=1}) {Text("Reanudar descarga")}
+                            TextButton(enabled=!busy,onClick={ app.task("Cerrar lote"){forgetRestore();report.value="Se conservaron las copias descargadas."};tab=1 }){Text("Cerrar lote")}
+                        }
+                        else if(!bin && entries.isNotEmpty()) TextButton(enabled=!busy,onClick={
                             restoreSet=entries;restoreOwner=app.td.owner;confirmRestore=true
                         }) {Text("Descargar biblioteca")}
                         Field("Buscar archivos",search){search=it}
@@ -370,7 +381,7 @@ class Main:FragmentActivity() {
                                         Text(Formatter.formatShortFileSize(this@Main,e.size)+" · "+e.folder.ifBlank{"Raíz"}+
                                             (if((sizes[e.hash]?:0)>1) " · Duplicado" else ""),fontSize=12.sp)
                                     }
-                                    TextButton(onClick={vault.star(e)}){Text(if(e.uid in stars) "★" else "☆",fontSize=22.sp)}
+                                    TextButton(enabled=!busy && !bin,onClick={app.task("Favorito"){star(e)}}){Text(if(e.uid in stars) "★" else "☆",fontSize=22.sp)}
                                     if(bin) TextButton(enabled=!busy,onClick={app.task("Restaurar"){edit(e,trash=0L)}}){Text("Restaurar")}
                                     else TextButton(enabled=!busy,onClick={selected=e;save.launch(e.name)}){Text("Guardar")}
                                     TextButton(enabled=!busy,onClick={pending=e}){Symbol(Mark.Bin,if(bin) "Borrar definitivamente" else CloudRemoval.action,tint=MaterialTheme.colorScheme.error)}
@@ -529,7 +540,7 @@ class Main:FragmentActivity() {
                         }){Text(if(pin) "Desactivar bloqueo" else "Activar bloqueo con huella o clave del teléfono")}
                         OutlinedButton(onClick={show=!show}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.6.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.7.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={logout=true}){Text("Cerrar sesión y borrar datos locales")}
                     }
                 }
@@ -542,6 +553,7 @@ class Main:FragmentActivity() {
                 Column {
                     if(entry.mime=="application/pdf" || entry.name.endsWith(".pdf",true))
                         TextButton(onClick={editing=null;pdf=entry}){Text("Leer PDF")}
+                    TextButton(enabled=!busy,onClick={fix=entry;editing=null;original.launch(arrayOf("*/*"))}) {Text("Elegir original y reparar la nube")}
                     Field("Nombre",rename){rename=it}
                     Field("Carpeta o álbum",move){move=it}
                 }

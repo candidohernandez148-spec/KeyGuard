@@ -149,6 +149,12 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                         TextButton(enabled=!busy,onClick={ export.launch("NexaDrive.nxi") }) {Text("Exportar índice")}
                         TextButton(enabled=!busy,onClick={ restore.launch(arrayOf("*/*")) }) {Text("Importar")}
                     }
+                    Toggle("Sincronizar dispositivos en red sin límite",store.read("device-sync")=="yes",!busy){app.deviceSync(it)}
+                    Text("Cada 30 minutos aproximadamente. Revisión completa cada seis horas para cambios antiguos.",fontSize=12.sp)
+                    Row {
+                        TextButton(enabled=!busy,onClick={app.task("Guardar índice"){snapshot()}}){Text("Copiar a Telegram")}
+                        TextButton(enabled=!busy,onClick={app.task("Recuperar índice"){fromSnapshot()}}){Text("Recuperar copia")}
+                    }
                     TextButton(enabled=!busy,onClick={app.task("Sincronización completa"){sync(force=true)}}){Text("Sincronización completa")}
                     Toggle("Verificación semanal al cargar en red sin límite",store.read("review")=="yes",!busy){app.scheduleReview(it)}
                     Text("La verificación puede descargar todos los bloques. "+store.read("audit-${app.td.owner}").orEmpty(),fontSize=13.sp)
