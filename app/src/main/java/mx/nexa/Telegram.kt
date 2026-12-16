@@ -12,6 +12,7 @@ import java.io.File
 fun obj(type:String,vararg fields:Pair<String,Any>) = json("@type" to type,*fields)
 class MessageMissing:IllegalStateException("Falta un mensaje en Telegram")
 class Telegram(private val ctx:Context,private val store:Secure,private val scope:CoroutineScope) {
+    val connection=MutableStateFlow("")
     val stage=MutableStateFlow("Configurar API")
     val error=MutableStateFlow("")
     private val seq=AtomicLong()
@@ -40,6 +41,7 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
                     continue
                 }
                 when(row.optString("@type")) {
+                    "updateConnectionState" -> connection.value=row.optJSONObject("state")?.optString("@type").orEmpty()
                     "updateAuthorizationState" -> {
                         val state=row.getJSONObject("authorization_state").getString("@type")
                         scope.launch { runCatching { auth(state) }.onFailure { error.value=it.message ?: "Error de sesión" } }
@@ -90,7 +92,7 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
                 "use_file_database" to true,"use_chat_info_database" to true,"use_message_database" to true,
                 "api_id" to cfg.getInt("id"),"api_hash" to cfg.getString("hash"),
                 "system_language_code" to "es","device_model" to android.os.Build.MODEL,
-                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.3.1"))
+                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.4.0"))
             "authorizationStateWaitPhoneNumber" -> stage.value="Teléfono"
             "authorizationStateWaitCode" -> stage.value="Código"
             "authorizationStateWaitPassword" -> stage.value="Contraseña 2FA"
@@ -118,6 +120,8 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
                 if(wipe) {
                     File(ctx.noBackupFilesDir,"td").deleteRecursively()
                     File(ctx.cacheDir,"td").deleteRecursively()
+                    (ctx as? Drive)?.vault?.let { v -> v.database.erase();v.blocks.trim() }
+                    ctx.noBackupFilesDir.listFiles()?.filter { it.name.startsWith("thumb-") }?.forEach { it.delete() }
                     store.clear()
                 }
                 closing=false

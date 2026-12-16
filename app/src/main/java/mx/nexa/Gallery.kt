@@ -45,6 +45,8 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+private fun todayKey()=LocalDate.now()
+
 private data class Tile(val local:LocalMedia?,val cloud:Entry?) {
     val key=local?.uri?.toString() ?: "cloud-${cloud!!.id}"
     val name=cloud?.name ?: local!!.name
@@ -123,7 +125,7 @@ private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,rem
     var uri by remember { mutableStateOf(tile.local?.uri) }
     var failure by remember { mutableStateOf(false) }
     LaunchedEffect(tile.key) {
-        if(uri!=null) return@LaunchedEffect
+        if(uri!=null || tile.video) return@LaunchedEffect
         val file=withContext(Dispatchers.IO) {
             val dir=File(context.cacheDir,"view").apply { mkdirs() }
             File(dir,java.util.UUID.randomUUID().toString())
@@ -139,6 +141,7 @@ private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,rem
         finally { file.delete() }
     }
     val favorites by app.vault.stars.collectAsState()
+    var editingPhoto by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var shift by remember { mutableStateOf(Offset.Zero) }
@@ -146,6 +149,7 @@ private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,rem
         .format(DateTimeFormatter.ofPattern("d MMM yyyy  ·  HH:mm",Locale.forLanguageTag("es-MX"))) else "Sin fecha"
     Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.SecureOn)) {
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+            if(editingPhoto && uri!=null) PhotoEdit(requireNotNull(uri)){editingPhoto=false}
             Row(verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick=close){ Symbol(Mark.Back,"Volver",tint=Color.White) }
                 Text(date,Modifier.weight(1f),maxLines=1,color=Color.White,fontSize=15.sp)
@@ -160,6 +164,7 @@ private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,rem
                 val source=uri
                 when {
                     failure -> Text("No se pudo abrir. Revisa la conexión y sincroniza.",color=Color.White)
+                    source==null && tile.video && tile.cloud!=null -> StreamVideo(app.vault,tile.cloud)
                     source==null -> CircularProgressIndicator()
                     tile.video -> Player(source)
                     else -> {
@@ -180,6 +185,9 @@ private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,rem
                                     } else swipe+=pan
                                     event.changes.forEach { it.consume() }
                                 } while(event.changes.any { it.pressed })
+                                if(!pinch && kotlin.math.abs(swipe.y)>size.height*.14f && kotlin.math.abs(swipe.y)>kotlin.math.abs(swipe.x)) {
+                                    if(swipe.y<0) info=true else if(info) info=false else close()
+                                }
                                 if(!pinch && kotlin.math.abs(swipe.x)>size.width*.18f && kotlin.math.abs(swipe.x)>kotlin.math.abs(swipe.y)) {
                                     if(swipe.x<0) next?.invoke() else previous?.invoke()
                                 }
@@ -198,7 +206,7 @@ private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,rem
                 Text(tile.album+" · "+android.text.format.Formatter.formatFileSize(context,tile.cloud?.size ?: tile.local!!.size),color=Color.LightGray)
                 Text(if(tile.cloud!=null) "Copia cifrada en NexaDrive" else "Solo en el dispositivo",color=Color.LightGray)
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                 IconButton(enabled=previous!=null,onClick={previous?.invoke()}) { Symbol(Mark.Back,"Anterior",tint=if(previous!=null) Color.White else Color.Gray) }
                 if(tile.cloud==null && tile.local!=null) {
                     TextButton(onClick={
@@ -207,6 +215,7 @@ private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,rem
                         close()
                     }) { Symbol(Mark.Cloud,tint=Color.White); Text("  Respaldar",color=Color.White) }
                 } else TextButton(onClick={info=!info}) {Text("Información",color=Color.White)}
+                if(!tile.video && uri!=null && tile.cloud?.privateItem!=true) TextButton(onClick={editingPhoto=true}) {Text("Editar",color=Color.White)}
                 if(removeCloud!=null) IconButton(onClick=removeCloud) { Symbol(Mark.Bin,CloudRemoval.action,tint=Color.White) }
                 IconButton(enabled=next!=null,onClick={next?.invoke()},modifier=Modifier.graphicsLayer(rotationZ=180f)) {
                     Symbol(Mark.Back,"Siguiente",tint=if(next!=null) Color.White else Color.Gray)
@@ -254,6 +263,19 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     var input by remember { mutableStateOf("") }
     var privateOpen by remember { mutableStateOf(false) }
     val owner=app.td.owner
+    var autoTags by remember { mutableStateOf(false) }
+    var tags by remember { mutableStateOf(mapOf<String,String>()) }
+    var coverVersion by remember { mutableIntStateOf(0) }
+    val covers=remember(owner,entries,coverVersion) {
+        val map=org.json.JSONObject(app.secrets.read("covers-$owner") ?: "{}")
+        map.keys().asSequence().associateWith {map.getString(it)}
+    }
+    LaunchedEffect(searching,local,busy) {
+        if(searching && !busy) tags=withContext(Dispatchers.IO) {
+            val keys=app.secrets.keys("labels-").toHashSet()
+            local.filter { "labels-"+it.stamp in keys }.associate { it.stamp to app.secrets.read("labels-"+it.stamp).orEmpty() }
+        }
+    }
     DisposableEffect(context) {
         val life=(context as? LifecycleOwner)?.lifecycle
         val observer=LifecycleEventObserver { _,event->
@@ -275,7 +297,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
         (local.map { Tile(it,bySource[it.stamp]) } + media.filter { it.source !in stamps || bySource[it.source]?.id!=it.id }.map { Tile(null,it) })
             .sortedByDescending { it.date }
     }
-    val visible=remember(combined,section,stars,privateOpen) {
+    val visible=remember(combined,section,stars,privateOpen,todayKey()) {
         val duplicates=entries.groupingBy { it.hash }.eachCount()
         combined.filter { t->
             val e=t.cloud
@@ -284,6 +306,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                 "Papelera" -> e!=null && !e.privateItem && e.trashed>0
                 else -> e?.privateItem!=true && (e?.trashed ?: 0L)==0L && when(section) {
                     "Favoritos" -> e!=null && e.uid in stars
+                    "Recuerdos" -> TransferTools.memoryDay(t.date,LocalDate.now())
                     "Videos" -> t.video
                     "Nube" -> e!=null
                     "Sin copia" -> e==null
@@ -296,12 +319,12 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     val today=LocalDate.now()
     val zone=ZoneId.systemDefault()
     fun label(tile:Tile)=if(tile.date<=0L) "Sin fecha" else PhotoLabels.day(Instant.ofEpochMilli(tile.date).atZone(zone).toLocalDate(),today)
-    val terms=remember(visible,searching,today) {
+    val terms=remember(visible,searching,today,tags) {
         if(!searching) emptyMap() else {
             val dateFormat=DateTimeFormatter.ofPattern("EEEE d MMMM yyyy",Locale.forLanguageTag("es-MX"))
             visible.associate { t ->
                 val date=if(t.date>0) dateFormat.format(Instant.ofEpochMilli(t.date).atZone(zone)) else ""
-                t.key to PhotoLabels.normalize("${t.name} ${t.album} ${label(t)} $date "+if(t.video) "video" else "foto")
+                t.key to PhotoLabels.normalize("${t.name} ${t.album} ${label(t)} $date ${tags[t.local?.stamp].orEmpty()} "+if(t.video) "video" else "foto")
             }
         }
     }
@@ -333,7 +356,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                     focusedBorderColor=Color.Transparent,focusedContainerColor=MaterialTheme.colorScheme.surfaceContainer,
                     unfocusedContainerColor=MaterialTheme.colorScheme.surfaceContainer))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=14.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                listOf("Todo","Videos","Nube","Sin copia").forEach { mode ->
+                listOf("Todo","Recuerdos","Videos","Nube","Sin copia").forEach { mode ->
                     FilterChip(section==mode,{section=mode;focus.clearFocus()},{Text(mode)},shape=CircleShape)
                 }
             }
@@ -355,6 +378,19 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={chosen=emptySet()}){Symbol(Mark.Close,"Cancelar selección")}
                 Text(selected.size.toString(),Modifier.padding(end=12.dp),fontWeight=FontWeight.SemiBold)
+                if(!bin && section!="Privada" && selected.all { it.local?.mime?.startsWith("image/")==true }) {
+                    TextButton(enabled=!busy,onClick={autoTags=true}) {Text("Etiquetar")}
+                }
+                if(collections && album.isNotEmpty() && selected.size==1) {
+                    TextButton(onClick={
+                        val map=org.json.JSONObject(app.secrets.read("covers-$owner") ?: "{}")
+                        map.put(album,selected.first().key)
+                        app.secrets.put("covers-$owner",map.toString())
+                        chosen=emptySet()
+                        coverVersion++
+                        album=""
+                    }) {Text("Usar de portada")}
+                }
                 if(!bin && selected.any { it.cloud==null }) {
                     Button(enabled=!busy,onClick={
                         val pending=selected.filter { it.cloud==null }.mapNotNull { it.local }
@@ -408,7 +444,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                 items(albums.size,key={albums[it].first}) { i->
                     val pair=albums[i]
                     Column {
-                        PhotoTile(pair.second.first(),app,false,{album=pair.first},{album=pair.first},cover=true)
+                        PhotoTile(pair.second.firstOrNull { it.key==covers[pair.first] } ?: pair.second.first(),app,false,{album=pair.first},{album=pair.first},cover=true)
                         Text(pair.first,Modifier.clickable {album=pair.first}.padding(top=7.dp,start=3.dp),fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
                         Text("${pair.second.size} elementos",Modifier.padding(start=3.dp),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
                     }
@@ -453,7 +489,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                                     for(n in 3..5) DropdownMenuItem(text={Text("$n columnas")},onClick={resize(n);menu=false},
                                         trailingIcon={if(columns==n) Symbol(Mark.Check)})
                                     DropdownMenuItem(text={Text("Actualizar y sincronizar")},onClick={refresh++;app.refresh();menu=false})
-                                    if(!collections && !searching) for(mode in listOf("Todo","Videos","Nube","Sin copia"))
+                                    if(!collections && !searching) for(mode in listOf("Todo","Recuerdos","Videos","Nube","Sin copia"))
                                         DropdownMenuItem(text={Text(mode)},onClick={section=mode;menu=false})
                                 }
                             }
@@ -495,6 +531,14 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             ) { viewer=null }
         }
     }
+    if(autoTags) AlertDialog(onDismissRequest={autoTags=false},
+        title={Text("Etiquetar fotos propias")},text={Text("Procesa solo tus fotos locales seleccionadas con el modelo del teléfono. Guarda las etiquetas cifradas para Buscar, sin subirlas a Telegram.")},
+        confirmButton={TextButton(onClick={
+            val items=selected.mapNotNull { it.local }
+            autoTags=false
+            chosen=emptySet()
+            app.task("Etiquetar"){ app.classify(items) }
+        }) { Text("Procesar") }},dismissButton={TextButton(onClick={autoTags=false}){Text("Cancelar")}})
     if(action.isNotEmpty()) {
         val affected=if(action==CloudRemoval.action) selected.filter { it.cloud!=null } else selected
         val editing=action=="Renombrar" || action=="Álbum"

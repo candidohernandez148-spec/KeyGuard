@@ -35,7 +35,25 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
     val stars=MutableStateFlow<Set<String>>(emptySet())
     private val mutex=Mutex()
     private val key get()=requireNotNull(store.read("key")).bytes()
-    private val index get()="index-${td.owner}"
+    val database=EncryptedIndex(ctx,store)
+    val blocks=Blocks(ctx,store)
+    val meter=MutableStateFlow<TransferMeter?>(null)
+    val report=MutableStateFlow("")
+    private fun tick(name:String,done:Long,total:Long,start:Long) {
+        val speed=TransferTools.rate(done,android.os.SystemClock.elapsedRealtime()-start)
+        meter.value=TransferMeter(name,done,total,speed,TransferTools.eta(total,done,speed))
+    }
+    fun export(uri:Uri)=database.export(uri,td.saved,td.owner,key,entries.value)
+    fun restore(uri:Uri) {
+        val cached=database.restore(uri,td.saved,td.owner,key)
+        val result=(entries.value+cached).distinctBy { it.id }.sortedByDescending { it.id }
+        save(result)
+        store.remove("watermark-${td.owner}")
+        report.value="Índice recuperado. Sincroniza para comprobar los mensajes."
+    }
+    fun verifyKey(text:String):Boolean=runCatching {
+        java.security.MessageDigest.isEqual(key,text.trim().bytes())
+    }.getOrDefault(false)
     private fun thumbFile(uid:String)=File(ctx.noBackupFilesDir,"thumb-"+MessageDigest.getInstance("SHA-256").digest(uid.toByteArray()).b64().replace('/','_'))
     private fun unpack(id:Long,meta:JSONObject):Entry {
         val thumbnail=meta.remove("thumb") as? String
@@ -49,15 +67,12 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         Engine.transform(key,thumbFile(e.uid).readBytes(),("preview/"+e.uid).toByteArray(),true)
     }.getOrNull()
     private fun save(list:List<Entry>) {
-        val cache=JSONObject()
-        list.forEach { cache.put(it.id.toString(),it.meta) }
-        store.put(index,cache.toString())
+        database.persist(td.saved,td.owner,key,entries.value,list)
         entries.value=list
     }
     data class Cache(val files:List<Entry>,val favorites:Set<String>)
     fun readLocal(chatId:Long):Cache {
-        val map=JSONObject(store.read("index-$chatId") ?: "{}")
-        val files=map.keys().asSequence().map { Entry(it.toLong(),map.getJSONObject(it)) }.sortedByDescending { it.id }.toList()
+        val files=database.read(td.saved,chatId,key)
         return Cache(files,store.read("stars")?.split(',')?.toSet() ?: emptySet())
     }
     fun applyLocal(cache:Cache) {
@@ -71,6 +86,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         store.put("stars",stars.value.joinToString(","))
     }
     suspend fun runTask(label:String,block:suspend ()->Unit) = mutex.withLock {
+        meter.value=null
         busy.value=true
         progress.value=label
         try {
@@ -79,15 +95,19 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         } catch(e:Throwable) {
             progress.value="$label · Interrumpido"
             throw e
-        } finally { paused.value=false;busy.value=false }
+        } finally { paused.value=false;busy.value=false;meter.value=null }
     }
     private suspend fun checkpoint() {
         currentCoroutineContext().ensureActive()
         paused.first { !it }
     }
-    suspend fun sync() {
+    suspend fun sync(force:Boolean=false,auto:Boolean=false) {
         td.verifyDestination()
         val chat=td.owner
+        val watermark=store.read("watermark-$chat")?.toLongOrNull() ?: 0L
+        val full=force || watermark==0L || System.currentTimeMillis()-(store.read("full-$chat")?.toLongOrNull() ?: 0L)>86400000L
+        var high=watermark
+        var stopped=false
         val known=entries.value.associateBy { it.id }
         val recovered=linkedMapOf<Long,Entry>()
         val secret=key
@@ -95,9 +115,15 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         val complete=Reliability.scan<JSONObject>(fetch={ cursor ->
             checkpoint()
             check(chat==td.owner)
+            if(stopped) return@scan emptyList<JSONObject>()
             val rows=td.call(obj("getChatHistory","chat_id" to chat,"from_message_id" to cursor,
                 "offset" to 0,"limit" to 100,"only_local" to false)).getJSONArray("messages")
-            List(rows.length()){ rows.getJSONObject(it) }
+            val page=List(rows.length()){ rows.getJSONObject(it) }
+            if(page.isNotEmpty()) {
+                high=maxOf(high,page.first().getLong("id"))
+                stopped=TransferTools.canSkip(watermark,page.last().getLong("id"),full)
+            }
+            page
         },id={it.getLong("id")}) visit@{ msg ->
             val id=msg.getLong("id")
             val c=msg.optJSONObject("content") ?: return@visit
@@ -121,12 +147,12 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
               catch(_:IllegalArgumentException) { skipped++ }
               catch(_:MessageMissing) { skipped++ }
         }
-        val merged=Reliability.merge(known,recovered,complete && skipped==0) { id ->
+        val merged=Reliability.merge(known,recovered,full && complete && skipped==0) { id ->
             try { td.message(id); false } catch(_:MessageMissing) { true }
         }
         check(chat==td.owner)
         if(skipped>0) td.error.value="$skipped índices sin abrir. Verifica la clave. Se conservó el índice anterior."
-        else if(known.keys.any { it !in recovered && it in merged })
+        else if(full && known.keys.any { it !in recovered && it in merged })
             td.error.value="Historial incompleto. Se conservaron los archivos locales sin confirmar."
         for(item in recovered.values) {
             val prior=known[item.id]
@@ -136,6 +162,9 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         save(merged.values.toList())
         if(complete && skipped==0) {
             val now=System.currentTimeMillis()
+            if(full || stopped) store.put("watermark-$chat",high.toString())
+            if(full) store.put("full-$chat",now.toString())
+            if(!full || auto) return
             for(item in recovered.values.filter { GalleryRules.expired(it.trashed,now) }) {
                 checkpoint()
                 delete(item)
@@ -193,6 +222,19 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         }
         if(source.isNotBlank() && entries.value.any { it.source==source && it.trashed==0L }) return
         td.verifyDestination()
+        if(store.read("dedup")!="off") {
+            val candidates=entries.value.filter { it.trashed==0L && !it.privateItem && (length<0L || it.size==length) }
+            if(candidates.isNotEmpty()) {
+                progress.value="Buscando duplicados"
+                val fingerprint=ctx.hashLocal(uri)
+                val existing=candidates.firstOrNull { it.hash==fingerprint }
+                if(existing!=null) {
+                    current(existing)
+                    report.value="Copia idéntica ya guardada. Se omitió una subida."
+                    return
+                }
+            }
+        }
         val uid=UUID.randomUUID().toString()
         val parts=JSONArray()
         val digest=MessageDigest.getInstance("SHA-256")
@@ -206,30 +248,53 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
             store.remove(stamp)
             return
         }
+        val started=android.os.SystemClock.elapsedRealtime()
         requireNotNull(cr.openInputStream(uri)).use { input ->
-            val buf=ByteArray(CHUNK)
-            while(true) {
+            var ended=false
+            while(!ended) {
                 checkpoint()
-                var n=0
-                while(n<buf.size) {
-                    val count=input.read(buf,n,buf.size-n)
-                    if(count<=0) break
-                    n+=count
+                val window=blocks.lanes
+                val batchStart=android.os.SystemClock.elapsedRealtime()
+                var sentBytes=0L
+                coroutineScope {
+                    val jobs=mutableListOf<Deferred<Triple<Long,String,Int>>>()
+                    for(slot in 0 until window) {
+                        val buf=ByteArray(CHUNK)
+                        var n=0
+                        while(n<buf.size) {
+                            val count=input.read(buf,n,buf.size-n)
+                            if(count<=0) { ended=true;break }
+                            n+=count
+                        }
+                        if(n==0) break
+                        digest.update(buf,0,n)
+                        val bytes=if(n==buf.size) buf else buf.copyOf(n)
+                        val hash=MessageDigest.getInstance("SHA-256").digest(bytes).b64()
+                        val i=parts.length()+slot
+                        val tag=Rules.part(token,i)
+                        val reuse=if(resume?.optString(i)==hash) previous?.optJSONArray("parts")?.optLong(i) else null
+                        if(reuse==null) sentBytes+=n
+                        jobs.add(async {
+                            val existing=if(reuse!=null && reuse>0) try {
+                                reuse.takeIf { td.message(it).optJSONObject("content")?.optJSONObject("caption")?.optString("text")==tag }
+                            } catch(_:MessageMissing) { null } else null
+                            Triple(existing ?: push(bytes,tag),hash,bytes.size)
+                        })
+                    }
+                    for(job in jobs) {
+                        progress.value="Subiendo · bloque ${parts.length()+1}"
+                        val (id,hash,n)=job.await()
+                        parts.put(id)
+                        checks.put(hash)
+                        size+=n
+                        tick(name,size,length,started)
+                        store.put(stamp,json("checks" to checks,"uid" to token,"parts" to parts).toString())
+                    }
                 }
-                if(n==0) break
-                digest.update(buf,0,n)
-                val block=if(n==buf.size) buf else buf.copyOf(n)
-                val hash=MessageDigest.getInstance("SHA-256").digest(block).b64()
-                val i=parts.length()
-                progress.value="Subiendo · bloque ${i+1}"
-                val id=if(resume?.optString(i)==hash) previous!!.getJSONArray("parts").getLong(i)
-                    else push(block,Rules.part(token,i))
-                parts.put(id)
-                checks.put(hash)
-                size+=n
-                store.put(stamp,json("checks" to checks,"uid" to token,"parts" to parts).toString())
+                blocks.throttle(sentBytes,batchStart)
             }
         }
+        check(length<0 || size==length) { "El archivo cambió durante la subida" }
         val hash=digest.digest().b64()
         val mime=cr.getType(uri) ?: "application/octet-stream"
         val meta=json("name" to name,"folder" to folder,"size" to size,"uid" to token,"parts" to parts,
@@ -259,23 +324,61 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         val updated=unpack(e.id,meta)
         save(entries.value.map { if(it.id==e.id) updated else it })
     }
+    suspend fun validate(e:Entry) { current(e) }
+    suspend fun block(e:Entry,i:Int,requireRemote:Boolean):ByteArray {
+        val tag=Rules.part(e.uid,i)
+        val id=e.parts.getLong(i)
+        val file=blocks.file(td.owner,id,tag)
+        if(!requireRemote && file.exists()) {
+            val cached=runCatching { Engine.transform(key,file.readBytes(),tag.toByteArray(),true) }.getOrNull()
+            if(cached!=null) { file.setLastModified(System.currentTimeMillis());return cached }
+        }
+        val t=android.os.SystemClock.elapsedRealtime()
+        val encrypted=td.read(td.message(id),tag)
+        val data=Engine.transform(key,encrypted,tag.toByteArray(),true)
+        if(!requireRemote) runCatching { blocks.remember(file,encrypted) }
+        blocks.throttle(encrypted.size.toLong(),t)
+        return data
+    }
     private suspend fun stream(e:Entry,output:java.io.OutputStream?):String {
         val digest=MessageDigest.getInstance("SHA-256")
+        val start=android.os.SystemClock.elapsedRealtime()
         var size=0L
-        val secret=key
-        for(i in 0 until e.parts.length()) {
+        var first=0
+        while(first<e.parts.length()) {
             checkpoint()
-            progress.value="Verificando · ${i+1} de ${e.parts.length()}"
-            val tag=Rules.part(e.uid,i)
-            val encrypted=td.read(td.message(e.parts.getLong(i)),tag)
-            val block=Engine.transform(secret,encrypted,tag.toByteArray(),true)
-            digest.update(block)
-            output?.write(block)
-            size+=block.size
+            val end=minOf(first+blocks.lanes,e.parts.length())
+            coroutineScope {
+                val jobs=(first until end).map { i->async { block(e,i,output==null) } }
+                for(job in jobs) {
+                    progress.value="Verificando · ${first+1} de ${e.parts.length()}"
+                    val bytes=job.await()
+                    digest.update(bytes)
+                    output?.write(bytes)
+                    size+=bytes.size
+                    first++
+                    tick(e.name,size,e.size,start)
+                }
+            }
         }
         val hash=digest.digest().b64()
         check(size==e.size && hash==e.hash) { "Fallo de integridad SHA-256" }
         return hash
+    }
+    suspend fun audit() {
+        var faults=0
+        var checked=0
+        val list=entries.value.filter { it.trashed==0L }
+        for(e in list) {
+            checkpoint()
+            try { current(e);stream(e,null);checked++ }
+            catch(_:MessageMissing) { faults++ }
+            catch(_:SecurityException) { faults++ }
+            catch(_:IllegalArgumentException) { faults++ }
+            report.value="Verificados $checked de ${list.size} · Incidencias $faults"
+        }
+        if(list.isEmpty()) report.value="La bóveda no tiene archivos activos."
+        store.put("audit-${td.owner}",report.value)
     }
     suspend fun confirmLocal(e:Entry,item:LocalMedia) {
         require(e.source==item.stamp && e.size==item.size)

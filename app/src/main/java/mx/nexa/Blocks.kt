@@ -1,0 +1,72 @@
+package mx.nexa
+
+import android.content.Context
+import android.media.MediaDataSource
+import android.net.ConnectivityManager
+import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.*
+import java.io.IOException
+
+class Blocks(val context:Context,val store:Secure) {
+    private val folder=File(context.cacheDir,"nx-blocks")
+    val metered get()=context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+    val lanes get()=TransferTools.lanes(metered,(Runtime.getRuntime().maxMemory()/1048576).toInt())
+    fun size()=folder.listFiles()?.sumOf { it.length() } ?: 0L
+    @Synchronized fun trim(limit:Long=0) {
+        var total=size()
+        for(file in folder.listFiles().orEmpty().sortedBy { it.lastModified() }) {
+            if(total<=limit) break
+            val n=file.length()
+            if(file.delete()) total-=n
+        }
+    }
+    fun file(chat:Long,id:Long,tag:String):File {
+        val name=MessageDigest.getInstance("SHA-256").digest("$chat/$id/$tag".toByteArray()).b64().replace('/','_')
+        return File(folder,name)
+    }
+    @Synchronized fun remember(file:File,data:ByteArray) {
+        val cap=(store.read("limit-cache")?.toLongOrNull() ?: 128L)*1048576
+        if(cap<data.size) return
+        folder.mkdirs()
+        trim(cap-data.size)
+        val temp=File.createTempFile("nx-",".part",folder)
+        try { temp.writeBytes(data);temp.renameTo(file) } finally { temp.delete() }
+    }
+    suspend fun throttle(bytes:Long,start:Long) {
+        if(!metered) return
+        val limit=store.read("limit-mobile")?.toIntOrNull() ?: 0
+        delay(TransferTools.delayMs(bytes,limit,android.os.SystemClock.elapsedRealtime()-start))
+    }
+}
+
+// MediaPlayer seeks directly to authenticated blocks; decrypted video never needs a disk file.
+class VaultSource(private val vault:Vault,private val entry:Entry):MediaDataSource() {
+    private val active=Job()
+    private var last=-1L
+    private var buffer=ByteArray(0)
+    private val owner=vault.td.owner
+    override fun getSize()=entry.size
+    @Synchronized override fun readAt(position:Long,target:ByteArray,offset:Int,size:Int):Int {
+        if(position<0 || position>=entry.size) return -1
+        if(size==0) return 0
+        val (part,inside)=TransferTools.partOffset(position)
+        if(owner!=vault.td.owner || !active.isActive) throw IOException("Sesión cerrada")
+        if(part!=last) {
+            try {
+                buffer=runBlocking(Dispatchers.IO+active) {
+                    withTimeout(90000) {
+                        if(last<0) vault.validate(entry)
+                        vault.block(entry,part.toInt(),false)
+                    }
+                }
+                last=part
+            } catch(e:Exception) { throw IOException("No se pudo verificar el video",e) }
+        }
+        val n=minOf(size,buffer.size-inside)
+        if(n<=0) throw IOException("Bloque incompleto")
+        buffer.copyInto(target,offset,inside,inside+n)
+        return n
+    }
+    override fun close() { active.cancel() }
+}

@@ -90,7 +90,7 @@ fun Drive.camera(enabled:Boolean,wifi:Boolean,folders:Set<String>?=null) {
     val req=androidx.work.PeriodicWorkRequestBuilder<CameraWorker>(6,java.util.concurrent.TimeUnit.HOURS)
         .setConstraints(androidx.work.Constraints.Builder()
             .setRequiredNetworkType(if(wifi) androidx.work.NetworkType.UNMETERED else androidx.work.NetworkType.CONNECTED)
-            .setRequiresBatteryNotLow(true).build())
+            .setRequiresBatteryNotLow(true).setRequiresCharging(secrets.read("charging")=="yes").build())
         .setInputData(androidx.work.workDataOf("owner" to td.owner)).addTag("files").build()
     manager.enqueueUniquePeriodicWork("camera",androidx.work.ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,req)
 }

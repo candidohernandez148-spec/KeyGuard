@@ -30,19 +30,41 @@ import kotlinx.coroutines.*
 class Main:FragmentActivity() {
     private val app get()=application as Drive
     private var unlocked by mutableStateOf(false)
+    private var incoming by mutableStateOf(emptyList<Uri>())
+    @Suppress("DEPRECATION")
+    private fun accept(i:Intent?) {
+        val files=when(i?.action) {
+            Intent.ACTION_SEND -> listOfNotNull(i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            else -> emptyList()
+        }
+        incoming=files.distinct().filter { it.scheme=="content" && it.authority!=packageName }.take(100)
+    }
+    override fun onNewIntent(intent:Intent) { super.onNewIntent(intent);accept(intent) }
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        armTimeout()
+    }
+    private val lock=Runnable { if(app.pin.value) unlocked=false }
+    private fun armTimeout() {
+        window.decorView.removeCallbacks(lock)
+        if(unlocked && app.pin.value) window.decorView.postDelayed(lock,120000L)
+    }
     override fun onStop() {
+        window.decorView.removeCallbacks(lock)
         super.onStop()
         unlocked=false
     }
     private fun verify(success:()->Unit) {
         val prompt=BiometricPrompt(this,ContextCompat.getMainExecutor(this),object:BiometricPrompt.AuthenticationCallback(){
-            override fun onAuthenticationSucceeded(r:BiometricPrompt.AuthenticationResult) { success() }
+            override fun onAuthenticationSucceeded(r:BiometricPrompt.AuthenticationResult) { success();armTimeout() }
             override fun onAuthenticationError(code:Int,msg:CharSequence) { app.td.error.value=msg.toString() }
         })
         prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Desbloquear NexaDrive").setNegativeButtonText("Cancelar").build())
     }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        if(savedInstanceState==null) accept(intent)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             val dark=isSystemInDarkTheme()
@@ -119,6 +141,22 @@ class Main:FragmentActivity() {
     }
     @Composable private fun Browser(pin:Boolean) {
         val vault=app.vault
+        var panel by remember { mutableStateOf(false) }
+        var pdf by remember { mutableStateOf<Entry?>(null) }
+        if(panel) ControlPanel(app){panel=false}
+        pdf?.let { PdfView(app,it){pdf=null} }
+        if(incoming.isNotEmpty()) AlertDialog(onDismissRequest={incoming=emptyList()},
+            title={Text("Compartir con NexaDrive")},text={Text("¿Cifrar y subir ${incoming.size} archivos a ${app.td.location.value}?")},
+            confirmButton={TextButton(enabled=!vault.busy.collectAsState().value,onClick={
+                val chosen=incoming
+                val destination=app.td.owner
+                incoming=emptyList()
+                app.task("Compartidos") {
+                    check(td.owner==destination)
+                    for(item in chosen) upload(item,"Compartidos",manualAt=System.currentTimeMillis())
+                }
+            }) {Text("Subir")}},dismissButton={TextButton(onClick={incoming=emptyList()}){Text("Cancelar")}})
+
         val all by vault.entries.collectAsState()
         var bin by remember { mutableStateOf(false) }
         val entries=remember(all,bin) { all.filter { GalleryRules.permitted(it.privateItem,false,it.trashed>0,bin) } }
@@ -262,6 +300,7 @@ class Main:FragmentActivity() {
                         }
                     }
                     1 -> {
+                        TransferInfo(app)
                         Text(progress)
                         savedUri?.let { uri ->
                             Button(onClick={
@@ -271,7 +310,7 @@ class Main:FragmentActivity() {
                                     .onFailure { app.td.error.value="No hay una app para este tipo de archivo" }
                             }) { Text("Abrir copia verificada") }
                         }
-                        if(busy && !paused) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if(busy && !paused && vault.meter.collectAsState().value==null) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(busy) OutlinedButton(onClick={vault.paused.value=!paused}){ Text(if(paused) "Reanudar" else "Pausar tras el bloque") }
                         if(busy || uploads.isNotEmpty()) TextButton(onClick={app.stop()}) { Text("Cancelar transferencias") }
                         Text("Subidas pendientes · ${uploads.size}",fontWeight=FontWeight.Bold)
@@ -290,6 +329,8 @@ class Main:FragmentActivity() {
                                     Text(row.label,maxLines=2,fontWeight=FontWeight.Medium)
                                     Text(if(same) status else "Selecciona el destino original",fontSize=13.sp)
                                     Row {
+                                        if(android.os.Build.VERSION.SDK_INT>=31 && same && row.state==WorkInfo.State.ENQUEUED)
+                                            TextButton(onClick={app.act {app.uploads.enqueue(row.token,true)}}){Text("Priorizar")}
                                         if(active) TextButton(onClick={app.uploads.cancel(row.token)}) { Text("Cancelar") }
                                         else {
                                             TextButton(enabled=same,onClick={app.act { app.uploads.enqueue(row.token) }}) { Text("Reintentar") }
@@ -302,6 +343,8 @@ class Main:FragmentActivity() {
                         }
                     }
                     else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        Button(onClick={panel=true},modifier=Modifier.fillMaxWidth()){Text("Almacenamiento y recuperación")}
+                        Text(app.network.state.collectAsState().value,fontSize=13.sp)
                         Text("Respaldo de fotos y videos",fontWeight=FontWeight.Bold)
                         Text(if(cameraEnabled) "$albumCount carpetas · Cada 6 horas según Android"+(if(wifi) " · Solo Wi-Fi" else "") else "Selecciona los álbumes del teléfono para respaldarlos.",fontSize=13.sp)
                         Button(enabled=!busy,onClick={chooseAlbums=true}) { Text("Elegir carpetas") }
@@ -324,7 +367,11 @@ class Main:FragmentActivity() {
                         }){ Text(when { finding -> "Consultando…"; manual -> "Verificar enlace"; else -> "Buscar canal" }) }
                         if(finding) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(notice.isNotBlank()) Text(notice)
-                        val options=choices+Destination(app.td.saved,"Mensajes guardados")
+                        val savedChannels=remember(location,choices) {
+                            val list=org.json.JSONObject(app.secrets.read("channels-${app.td.saved}") ?: "{}")
+                            list.keys().asSequence().map { Destination(it.toLong(),list.getString(it),app.secrets.read("group-${app.td.saved}-$it")?.toLongOrNull()) }.toList()
+                        }
+                        val options=(choices+savedChannels+Destination(app.td.saved,"Mensajes guardados")).distinctBy {it.id}
                         options.forEach { loc ->
                             TextButton(enabled=!busy && !backup && !cameraEnabled && !finding && loc.id!=app.td.owner,onClick={
                                 app.select(loc)
@@ -350,7 +397,7 @@ class Main:FragmentActivity() {
                         }){Text(if(pin) "Desactivar biometría" else "Activar biometría")}
                         OutlinedButton(onClick={show=!show}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.3.1 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.4.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={logout=true}){Text("Cerrar sesión y borrar datos locales")}
                     }
                 }
@@ -361,6 +408,8 @@ class Main:FragmentActivity() {
         editing?.let { entry ->
             AlertDialog(onDismissRequest={editing=null},title={Text("Editar archivo")},text={
                 Column {
+                    if(entry.mime=="application/pdf" || entry.name.endsWith(".pdf",true))
+                        TextButton(onClick={editing=null;pdf=entry}){Text("Leer PDF")}
                     Field("Nombre",rename){rename=it}
                     Field("Carpeta o álbum",move){move=it}
                 }

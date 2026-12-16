@@ -44,14 +44,20 @@ class Queue(private val app:Drive) {
         enqueue(token)
     }
 
-    fun enqueue(token:String) {
+    fun enqueue(token:String,priority:Boolean=false) {
         val row=JSONObject(requireNotNull(storage.read(token)))
         check(row.getLong("owner")==app.td.owner) { "Vuelve al destino original para reintentar." }
         val work=OneTimeWorkRequestBuilder<Upload>()
             .setInputData(workDataOf("task" to token))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .addTag("uploads").addTag(token).build()
-        manager.enqueueUniqueWork(token,ExistingWorkPolicy.KEEP,work)
+        if(priority && android.os.Build.VERSION.SDK_INT>=31) {
+            val urgent=OneTimeWorkRequestBuilder<Upload>().setInputData(workDataOf("task" to token))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .addTag("uploads").addTag(token).build()
+            manager.enqueueUniqueWork(token,ExistingWorkPolicy.REPLACE,urgent)
+        } else manager.enqueueUniqueWork(token,ExistingWorkPolicy.KEEP,work)
         changed()
     }
     fun cancel(token:String) { manager.cancelUniqueWork(token) }

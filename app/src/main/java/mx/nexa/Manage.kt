@@ -1,0 +1,145 @@
+package mx.nexa
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.*
+import kotlinx.coroutines.*
+import org.json.JSONObject
+
+@Composable
+fun TransferInfo(app:Drive) {
+    val m by app.vault.meter.collectAsState()
+    val busy by app.vault.busy.collectAsState()
+    val network by app.network.state.collectAsState()
+    val report by app.vault.report.collectAsState()
+    Text(network,fontSize=13.sp,color=MaterialTheme.colorScheme.primary)
+    if(report.isNotBlank()) Text(report,fontSize=13.sp)
+    m?.takeIf { busy }?.let { item ->
+        val ratio=if(item.total>0) (item.done.toFloat()/item.total).coerceIn(0f,1f) else 0f
+        val speed=Formatter.formatShortFileSize(app,item.speed)
+        val done=Formatter.formatShortFileSize(app,item.done)
+        val percent=if(item.total>0) "${(100*ratio).toInt()} % · " else ""
+        Text(item.name,maxLines=1)
+        if(item.total>0) LinearProgressIndicator(progress={ratio},modifier=Modifier.fillMaxWidth())
+        Text("$percent$done · $speed/s · ${item.seconds/60} min ${item.seconds%60} s",fontSize=13.sp)
+    }
+}
+
+@Composable
+fun ControlPanel(app:Drive,close:()->Unit) {
+    val files by app.vault.entries.collectAsState()
+    val busy by app.vault.busy.collectAsState()
+    val store=app.secrets
+    val v=app.vault
+    val report by v.report.collectAsState()
+    val error by app.td.error.collectAsState()
+    val progress by v.progress.collectAsState()
+    var cache by remember { mutableLongStateOf(0L) }
+    var budget by remember { mutableIntStateOf(store.read("limit-cache")?.toIntOrNull() ?: 128) }
+    var mobile by remember { mutableIntStateOf(store.read("limit-mobile")?.toIntOrNull() ?: 0) }
+    var input by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var audit by remember { mutableStateOf(false) }
+    val export=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
+        if(uri!=null) app.task("Exportar índice"){this.export(uri)}
+    }
+    val restore=rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        if(uri!=null) app.task("Importar índice"){this.restore(uri)}
+    }
+    val active=remember(files){files.filter { it.trashed==0L }}
+    val stats=remember(files){ active.groupBy { when {
+        it.mime.startsWith("image/")->"Fotos"
+        it.mime.startsWith("video/")->"Videos"
+        else->"Documentos"
+    } } }
+    val dup=remember(active){active.groupBy {it.hash}.values.flatMap { it.drop(1) }}
+    LaunchedEffect(busy,budget) {cache=withContext(Dispatchers.IO){v.blocks.size()}}
+    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.SecureOn)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal=18.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    IconButton(onClick=close){Symbol(Mark.Back,"Cerrar")}
+                    Text("Administrar NexaDrive",fontSize=20.sp,fontWeight=FontWeight.Medium)
+                }
+                if(busy) Text(progress)
+                if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
+                if(report.isNotBlank()) Text(report)
+                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+                    Text("Tamaño original · ${app.td.location.collectAsState().value}",fontSize=14.sp)
+                    Text(Formatter.formatFileSize(app,active.sumOf { it.size }),style=MaterialTheme.typography.headlineLarge)
+                    for((label,rows) in stats + mapOf("Duplicados" to dup,"Papelera" to files.filter {it.trashed>0})) {
+                        Row {
+                            Text("$label · ${rows.size}",Modifier.weight(1f))
+                            Text(Formatter.formatShortFileSize(app,rows.sumOf { it.size }))
+                        }
+                    }
+                    Text("Caché de bloques · "+Formatter.formatShortFileSize(app,cache))
+                    Row {
+                        TextButton(onClick={
+                            budget=when(budget){0->64;64->128;128->256;else->0}
+                            store.put("limit-cache",budget.toString())
+                            app.act {v.blocks.trim(budget*1048576L);cache=v.blocks.size()}
+                        }){Text("Límite $budget MB")}
+                        TextButton(enabled=!busy,onClick={app.act {v.blocks.trim();cache=v.blocks.size()}}){Text("Vaciar caché")}
+                    }
+                    HorizontalDivider()
+                    Text("Transferencias",fontWeight=FontWeight.Bold)
+                    Toggle("Evitar subidas idénticas",store.read("dedup")!="off",!busy) { store.put("dedup",if(it) "on" else "off") }
+                    Toggle("Sincronizar al reconectar en red sin límite",store.read("reconnect")!="off",true) {store.put("reconnect",if(it) "on" else "off")}
+                    Toggle("Respaldos automáticos solo al cargar",store.read("charging")=="yes",!busy) { enabled->
+                        store.put("charging",if(enabled) "yes" else "no")
+                        if(store.read("camera")=="yes") app.camera(true,store.read("wifi")!="no")
+                        app.roots().firstOrNull()?.let { app.backups(Uri.parse(it)) }
+                    }
+                    OutlinedButton(onClick={
+                        mobile=when(mobile){0->256;256->512;512->1024;else->0}
+                        store.put("limit-mobile",mobile.toString())
+                    }){Text(if(mobile==0) "Red medida · Sin límite" else "Red medida · $mobile KiB/s")}
+                    Text("Velocidad media aproximada por bloque. No limita otros mensajes de Telegram.",fontSize=12.sp)
+                    HorizontalDivider()
+                    Text("Seguridad y recuperación",fontWeight=FontWeight.Bold)
+                    OutlinedTextField(input,{input=it},singleLine=true,label={Text("Clave de recuperación")},visualTransformation=PasswordVisualTransformation())
+                    TextButton(onClick={message=if(v.verifyKey(input)) "La clave coincide" else "La clave no coincide";input=""}){Text("Verificar clave")}
+                    if(message.isNotBlank()) Text(message)
+                    Text("La copia del índice no contiene los archivos. Para recuperarla necesitas el mismo destino, cuenta y clave.",fontSize=13.sp)
+                    Row {
+                        TextButton(enabled=!busy,onClick={ export.launch("NexaDrive.nxi") }) {Text("Exportar índice")}
+                        TextButton(enabled=!busy,onClick={ restore.launch(arrayOf("*/*")) }) {Text("Importar")}
+                    }
+                    TextButton(enabled=!busy,onClick={app.task("Sincronización completa"){sync(force=true)}}){Text("Sincronización completa")}
+                    Toggle("Verificación semanal al cargar en red sin límite",store.read("review")=="yes",!busy){app.scheduleReview(it)}
+                    Text("La verificación puede descargar todos los bloques. "+store.read("audit-${app.td.owner}").orEmpty(),fontSize=13.sp)
+                    OutlinedButton(enabled=!busy,onClick={audit=true}) {Text("Verificar integridad ahora")}
+                    TextButton(onClick={runCatching { app.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/candidohernandez148-spec/NexaDrive/releases")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure {message="No se encontró un navegador"} }) {Text("Consultar versiones en GitHub")}
+                    Spacer(Modifier.height(22.dp))
+                }
+            }
+        }
+    }
+    if(audit) AlertDialog(onDismissRequest={audit=false},title={Text("Verificar los archivos activos")},
+        text={Text("Se comprobarán todas las referencias y el SHA-256 de cada archivo. Puede consumir muchos datos.")},
+        confirmButton={TextButton(onClick={audit=false;app.task("Verificar"){this.audit()}}){Text("Continuar")}},
+        dismissButton={TextButton(onClick={audit=false}){Text("Cancelar")}})
+}
+
+@Composable
+private fun Toggle(text:String,initial:Boolean,enabled:Boolean,change:(Boolean)->Unit) {
+    var on by remember { mutableStateOf(initial) }
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Text(text,Modifier.weight(1f))
+        Switch(on,{change(it);on=it},enabled=enabled)
+    }
+}

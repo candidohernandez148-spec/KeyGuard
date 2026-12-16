@@ -14,6 +14,27 @@ import org.junit.*
 
 class GalleryTest {
     @get:Rule val screen=createAndroidComposeRule<ComponentActivity>()
+    @Test fun migrateAndReadEncryptedIndex() {
+        val app=screen.activity.application as Drive
+        val key=randomKey()
+        val index=app.vault.database
+        val meta=json("uid" to "unit","name" to "foto secreta.jpg","folder" to "fotos","size" to 45L,
+            "sha" to "hash","parts" to JSONArray())
+        app.secrets.put("index-900",json("7" to meta).toString())
+        val rows=index.read(900,900,key)
+        Assert.assertEquals("foto secreta.jpg",rows.single().name)
+        Assert.assertNull(app.secrets.read("index-900"))
+        Assert.assertEquals("unit",index.read(900,900,key).single().uid)
+        Assert.assertTrue(index.read(900,901,key).isEmpty())
+        Assert.assertTrue(index.read(900,900,randomKey()).isEmpty())
+        val uri=android.net.Uri.fromFile(java.io.File(app.cacheDir,"test.nxi"))
+        index.export(uri,900,900,key,rows)
+        Assert.assertEquals("unit",index.restore(uri,900,900,key).single().uid)
+        Assert.assertTrue(runCatching { index.restore(uri,900,901,key) }.isFailure)
+        Assert.assertTrue(runCatching { index.restore(uri,900,900,randomKey()) }.isFailure)
+        index.persist(900,900,key,rows,emptyList())
+        Assert.assertTrue(index.read(900,900,key).isEmpty())
+    }
     @Test fun navigateSelectSearchAndResize() {
         val drive=screen.activity.application as Drive
         val now=System.currentTimeMillis()

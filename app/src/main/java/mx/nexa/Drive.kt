@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.*
 import org.json.JSONObject
 
 class Drive:Application() {
+    val network by lazy { Network(this) }
     val diagnostic=MutableStateFlow<String?>(null)
     private val exits by lazy { ExitInfo(this) }
     private val handler=CoroutineExceptionHandler { _, e ->
@@ -35,6 +36,7 @@ class Drive:Application() {
         td=Telegram(this,secrets,scope)
         vault=Vault(this,td,secrets)
         uploads=Queue(this)
+        network.start()
         scope.launch { uploads.observe() }
         scope.launch {
             td.stage.collect {
@@ -116,6 +118,11 @@ class Drive:Application() {
             val cache=readLocal(verified.id)
             verified.groupId?.let { secrets.put("group-${td.saved}-${verified.id}",it.toString()) }
             secrets.put("destination-${td.saved}",verified.id.toString())
+            if(verified.id!=td.saved) {
+                val list=JSONObject(secrets.read("channels-${td.saved}") ?: "{}")
+                list.put(verified.id.toString(),verified.name)
+                secrets.put("channels-${td.saved}",list.toString())
+            }
             td.owner=verified.id
             td.location.value=verified.name
             applyLocal(cache)
@@ -137,6 +144,7 @@ class Drive:Application() {
         search?.cancelAndJoin()
         notice.value=""
         stop()
+        scheduleReview(false)
         backups(null)
         camera(false,false)
         ready.value=false
