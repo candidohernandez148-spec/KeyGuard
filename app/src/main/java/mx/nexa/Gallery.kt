@@ -36,6 +36,7 @@ import coil.compose.AsyncImage
 import coil.decode.VideoFrameDecoder
 import coil.request.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
 import java.io.File
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -385,6 +386,17 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     val selected=remember(byKey,chosen) { chosen.mapNotNull { byKey[it] } }
     val remote=selected.mapNotNull { it.cloud }
     val timelineScope=rememberCoroutineScope()
+    LaunchedEffect(state,tiles,section,columns) {
+        if(section!="Privada" && !collections && tiles.isNotEmpty()) {
+            val loader=coil.Coil.imageLoader(context)
+            snapshotFlow {state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0}.collect { end ->
+                for(i in end+1..minOf(tiles.lastIndex,end+columns)) {
+                    val t=tiles[i]
+                    if(!t.video && t.local!=null) loader.enqueue(ImageRequest.Builder(context).data(t.local.uri).size(320).diskCachePolicy(CachePolicy.DISABLED).build())
+                }
+            }
+        }
+    }
     val groups=remember(tiles,today,collections,album,section,grouping) {
         if(collections && album.isEmpty() && section=="Álbumes") emptyMap() else {
             val names=mutableMapOf<LocalDate,String>()
@@ -457,7 +469,13 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             if(collections && !albumList || !collections && !searching && section!=home) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick={reset()}) {Symbol(Mark.Back,"Volver")}
-                    Text(album.ifEmpty { section },fontSize=18.sp,fontWeight=FontWeight.Medium)
+                    Text(album.ifEmpty { section },Modifier.weight(1f),fontSize=18.sp,fontWeight=FontWeight.Medium,maxLines=1)
+                    if(album.isNotEmpty() && tiles.any {it.cloud!=null}) TextButton(enabled=!busy,onClick={
+                        unlock {
+                            chosen=tiles.filter {it.cloud!=null}.map {it.key}.toSet()
+                            action="Privada"
+                        }
+                    }) {Text("Proteger álbum")}
                 }
             }
         } else {

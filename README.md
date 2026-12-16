@@ -1,10 +1,10 @@
-# NexaDrive 0.6.0
+# NexaDrive 0.7.0
 
 Galería y archivos cifrados para Android ARM64 desde Android 8. La app utiliza la API de Telegram mediante TDLib oficial. Es independiente de Telegram. El mecanismo de almacenamiento usa documentos de Mensajes guardados o de un canal privado propio, sin servidor intermediario.
 
 ## Instalación y traslado desde las versiones de prueba
 
-Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.6.0 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
+Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.7.0 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
 
 1. Obtén las credenciales de aplicación en https://my.telegram.org/apps y configura el API ID y el hash en el teléfono. Nunca publiques claves, invitaciones ni códigos.
 2. Inicia sesión con una cuenta de Telegram existente. Copia la clave de la bóveda a un lugar seguro fuera del dispositivo. Si ya la tienes, selecciona «Tengo una clave».
@@ -15,7 +15,7 @@ Usa el APK Release firmado. La descarga automática de Actions incluye el APK **
 
 En Fotos concede acceso a las fotos y videos que quieras ver. Mantén pulsada una miniatura para iniciar la selección. Toca otras miniaturas y elige Respaldar. La nube indica una entrada en el índice del destino seleccionado, no una comprobación en tiempo real de disponibilidad. Las miniaturas nuevas se incluyen dentro del manifiesto cifrado en dispositivos compatibles desde Android 10. Los archivos antiguos sin miniatura se representan por su nombre.
 
-En Colecciones se agrupan los medios por álbum, favoritos locales, hash duplicado, privada y papelera. Las acciones de organización aplican a copias de la nube. Para mover o renombrar un documento toca el nombre en Nube. Telegram debe permitir editar el mensaje del índice. La papelera se purga después de 30 o 60 días en la próxima sincronización completa sin errores de índices. Los borrados manuales definitivos no se pueden deshacer.
+En Colecciones se agrupan los medios por álbum, favoritos, hash duplicado, privada y papelera. Las acciones de organización aplican a copias de la nube. Para mover o renombrar un documento toca el nombre en Nube. Telegram debe permitir editar el mensaje del índice. La papelera se purga después de 30 o 60 días en la próxima sincronización completa sin errores de índices. Los borrados manuales definitivos no se pueden deshacer.
 
 En el avatar N → Ajustes → Elegir carpetas puedes marcar varios álbumes o todos los visibles. La selección se guarda por volumen y ruta. Las carpetas creadas después requieren volver a seleccionarlas. Al actualizar, se mantiene el alcance anterior de Camera hasta que elijas otras carpetas. Para ver todas las fotos, concede el acceso completo en Permisos de Android. Los álbumes locales se muestran incluso sin activar respaldos. Android programa el trabajo aproximadamente cada 1, 6, 12 o 24 horas desde la hora elegida según batería, red y permisos. La opción Wi-Fi requiere conexión sin límite de datos. La opción Otras carpetas acepta varias ubicaciones y usa la frecuencia elegida al programarse y excluye subcarpetas. El acceso parcial en Android limita los elementos disponibles. Desactiva los respaldos antes de cambiar de destino.
 
@@ -45,7 +45,7 @@ TDLib 1.8.72 se obtiene de https://github.com/tdlib/td bajo Boost Software Licen
 
 La pestaña Fotos organiza las miniaturas por día. Toca la marca de la fecha para seleccionar el día completo o mantén pulsada una imagen para iniciar la selección individual. Pellizca la cuadrícula o usa el menú de la primera fecha para elegir tres, cuatro o cinco columnas. En el visor desliza horizontalmente para cambiar de foto y usa dos dedos para ampliar.
 
-Colecciones reúne álbumes, favoritos, papelera, carpeta privada y duplicados. Buscar acepta palabras del nombre, el álbum y la fecha en español y filtros por tipo y estado de copia. No se usa reconocimiento de caras. Etiquetar es opcional y procesa solo las imágenes locales que selecciones. La nube superior abre Transferencias. El avatar N abre Ajustes. En ambas pantallas la flecha circular sincroniza el destino.
+Colecciones reúne álbumes, favoritos, papelera, carpeta privada y duplicados. Buscar acepta palabras del nombre, el álbum y la fecha en español y filtros por tipo y estado de copia. No se usa reconocimiento de caras. La nube superior abre Transferencias. El avatar N abre Ajustes. En ambas pantallas la flecha circular sincroniza el destino.
 
 ### Eliminar de la nube
 
@@ -94,10 +94,31 @@ El flujo Android permite crear un borrador de GitHub Releases al ejecutarlo manu
 
 - En Fotos abre el menú de la primera fecha para agrupar por día, mes o año. Presentación avanza por las fotos cada 4,5 segundos. Detalles muestra los datos EXIF disponibles. Android puede ocultar las coordenadas.
 - Las miniaturas muestran el estado de la cola manual. Verificada indica una comprobación completa en esta sesión. Las copias cifradas se pueden revisar en Almacenamiento y recuperación. La colección Nube usa Paging 3 sobre el índice cargado.
-- Para recuperar una biblioteca configura la misma cuenta y clave, elige el canal, sincroniza por completo y pulsa Nube → Descargar biblioteca. Elige una carpeta con espacio libre suficiente y mantén abierta la aplicación. Se crea una carpeta nueva por ejecución. La opción incluye los archivos activos del canal, salvo los privados. Una interrupción puede dejar copias parciales y el lote no se reanuda automáticamente. No se sobrescriben los originales. Comprueba el resultado antes de repetir el lote.
+- Para recuperar una biblioteca configura la misma cuenta y clave, elige el canal, sincroniza por completo y pulsa Nube → Descargar biblioteca. Elige una carpeta con espacio libre suficiente y mantén abierta la aplicación. Se crea una carpeta nueva por ejecución. La opción incluye los archivos activos del canal, salvo los privados. Una interrupción puede dejar un archivo parcial. Usa Reanudar descarga en Nube para continuar el mismo lote. No se sobrescriben los originales. Comprueba el resultado antes de repetir el lote.
 - En Ajustes, Distribuir archivos entre canales reparte la selección por turnos entre canales privados previamente guardados. Cada archivo va a un único canal. No se modifica el destino de los respaldos periódicos. Mantén la app abierta durante el reparto.
 - El respaldo al detectar cambios es opcional y se suma al periódico. Android decide el momento según los permisos, la batería y la red. Para activarlo selecciona primero las carpetas.
 - La ventana flotante se inicia desde Pantalla completa en videos no privados y requiere soporte del dispositivo. Usa los controles del reproductor para ajustar la velocidad. Se recuerda la posición de videos sin terminar.
 - Transferencias muestra las últimas 60 operaciones registradas por destino desde esta versión. Las entradas privadas, eliminadas o en papelera se ocultan. El historial se guarda cifrado en este dispositivo.
 - Desde Almacenamiento y recuperación puedes configurar uno o dos bloques en vuelo según la red y memoria, los límites medios por bloque, el tiempo de bloqueo y el aviso diario de actualizaciones. El bloqueo admite la credencial de pantalla de Android. La copia .nxs de preferencias usa la clave de la bóveda y no reemplaza el respaldo de esa clave. No incluye la sesión, las carpetas, los permisos ni los canales. Tras importarla, reabre la aplicación y confirma los horarios.
 - Las notificaciones de nuevas versiones dependen de que haya una publicación estable de GitHub con un APK de distribución. La app verifica la descarga y abre el instalador solo por solicitud del usuario.
+
+## NexaDrive 0.7.0
+
+### Sincronización y recuperación
+
+En Almacenamiento y recuperación puedes activar Sincronizar dispositivos en red sin límite. Android programa una consulta incremental aproximadamente cada 30 minutos y una revisión completa cada seis horas en el destino activo. Los cambios de favoritos se guardan en el manifiesto cifrado del archivo. Usa Sincronización completa para ver cambios en fotos antiguas sin esperar. Los favoritos de versiones anteriores siguen siendo locales hasta editar la copia.
+
+Copiar a Telegram sube una instantánea cifrada del índice al canal activo. No duplica los originales. Recuperar copia comprueba la cuenta, el canal, la clave y los mensajes disponibles antes de incorporar entradas faltantes. Los mensajes desaparecidos no se reconstruyen desde el índice. Si faltan registros por daños de cifrado locales, se intenta recuperar el índice desde los manifiestos. Conserva una copia independiente y la clave fuera del teléfono.
+
+Nube → Descargar biblioteca requiere una carpeta con acceso persistente. Se guarda la selección y el avance por cuenta y destino. Para continuar, usa Reanudar descarga. Si se interrumpió la escritura de un archivo se verifica su contenido antes de decidir si hace falta otra copia. El proveedor puede conservar un archivo parcial. Cerrar lote abandona el avance sin eliminar archivos del teléfono.
+
+Toca un archivo en Nube para ver sus acciones. Elegir original y reparar la nube compara el SHA-256 antes de subir los bloques que falten o estén dañados. Se necesita un manifiesto legible. Un corte antes de confirmar el nuevo manifiesto puede dejar bloques sin referencia.
+
+### Fotos y archivos
+
+- En Colecciones, Calendario abre una fecha y Capturas filtra por álbum o nombre. Selecciona dos fotos para comparar. Las imágenes remotas usan sus miniaturas disponibles. Proteger álbum mueve las copias actuales del álbum a Privada, previa autenticación. Las fotos nuevas no se protegen automáticamente. La galería del sistema mantiene los originales.
+- El widget de inicio muestra solo la miniatura elegida expresamente en Fotos → Widget. La imagen queda visible incluso con la app bloqueada. En Ajustes puedes quitarla.
+- Compartir copia descifrada solicita el destino a Android. Se usa un archivo temporal interno durante diez minutos. Los lectores muestran PDF con zoom, texto o JSON hasta 131072 caracteres, las primeras 500 entradas de un ZIP sin extraerlas y audio compatible.
+- Escanear a PDF abre la cámara y guarda una página en escala de grises con contraste ajustado en Rust. No se reconoce el texto. Elige el destino del PDF con el selector de Android.
+- Apariencia permite cambiar el tema y el color. Los accesos del icono abren colecciones, búsqueda, transferencias y nube. Android decide la frecuencia de pantalla y la disponibilidad de la microSD.
+- Historial y canales muestra tamaños registrados al actualizar el índice, sin consultar otros canales. Las notificaciones de transferencia requieren activación y permiso. Pausar actúa entre bloques. Los reintentos de cola tienen espera progresiva y se respeta la espera indicada por Telegram en la sesión.

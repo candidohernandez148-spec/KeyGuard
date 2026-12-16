@@ -163,6 +163,7 @@ class Main:FragmentActivity() {
             TextButton(onClick={restore=!restore}){Text(if(restore) "Crear una bóveda" else "Tengo una clave")}
         }
     }
+    @OptIn(ExperimentalMaterial3Api::class)
     @Composable private fun Browser(pin:Boolean) {
         val vault=app.vault
         var panel by remember { mutableStateOf(false) }
@@ -355,7 +356,7 @@ class Main:FragmentActivity() {
                             TextButton(onClick={tab=1}) {Text("Transferencias")}
                             TextButton(onClick={tab=2}) {Text("Respaldo")}
                         }
-                        val pendingRestore=remember(busy,location,tab) { app.secrets.read(vault.resumeKey())!=null }
+                        val pendingRestore=remember(busy,location,tab,app.td.owner) { app.secrets.read(vault.resumeKey())!=null }
                         if(pendingRestore) Row {
                             TextButton(enabled=!busy,onClick={app.task("Reanudar biblioteca"){resumeCopies()};tab=1}) {Text("Reanudar descarga")}
                             TextButton(enabled=!busy,onClick={ app.task("Cerrar lote"){forgetRestore();report.value="Se conservaron las copias descargadas."};tab=1 }){Text("Cerrar lote")}
@@ -579,22 +580,30 @@ class Main:FragmentActivity() {
             PhotoBar(tab,tabs,switchTab)
         }
         editing?.let { entry ->
-            AlertDialog(onDismissRequest={editing=null},title={Text("Editar archivo")},text={
-                Column {
-                    if(entry.mime=="application/pdf" || entry.name.endsWith(".pdf",true))
-                        TextButton(onClick={editing=null;pdf=entry}){Text("Leer PDF")}
-                    if(readable(entry)) TextButton(onClick={editing=null;document=entry}){Text("Vista previa")}
-                    TextButton(enabled=!busy,onClick={editing=null;app.shareCopy(entry)}) {Text("Compartir copia descifrada")}
-                    TextButton(enabled=!busy,onClick={fix=entry;editing=null;original.launch(arrayOf("*/*"))}) {Text("Elegir original y reparar la nube")}
+            ModalBottomSheet(onDismissRequest={editing=null}) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=22.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text(entry.name,style=MaterialTheme.typography.titleLarge,maxLines=2)
+                    Text(Formatter.formatFileSize(this@Main,entry.size)+" · "+entry.mime+" · ${entry.parts.length()} bloques",fontSize=13.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        if(entry.mime=="application/pdf" || entry.name.endsWith(".pdf",true))
+                            TextButton(onClick={editing=null;pdf=entry}){Text("Leer PDF")}
+                        if(readable(entry)) TextButton(onClick={editing=null;document=entry}){Text("Vista previa")}
+                        TextButton(enabled=!busy,onClick={editing=null;app.shareCopy(entry)}) {Text("Compartir copia descifrada")}
+                    }
                     Field("Nombre",rename){rename=it}
                     Field("Carpeta o álbum",move){move=it}
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        TextButton(enabled=!busy,onClick={fix=entry;editing=null;original.launch(arrayOf("*/*"))},modifier=Modifier.weight(1f)) {Text("Elegir original y reparar la nube")}
+                        Button(enabled=rename.isNotBlank() && !busy,onClick={
+                            val name=rename.trim()
+                            val destination=move.trim()
+                            app.task("Editar"){ edit(entry,name,destination) }
+                            editing=null
+                        }){Text("Guardar")}
+                    }
+                    Spacer(Modifier.height(18.dp))
                 }
-            },confirmButton={TextButton(enabled=rename.isNotBlank(),onClick={
-                val name=rename.trim()
-                val destination=move.trim()
-                app.task("Editar"){ edit(entry,name,destination) }
-                editing=null
-            }){Text("Guardar")}},dismissButton={TextButton(onClick={editing=null}){Text("Cancelar")}})
+            }
         }
         if(logout || pending!=null) AlertDialog(onDismissRequest={logout=false;pending=null},
             title={Text(if(logout) "¿Guardaste tu clave?" else if(bin) "¿Eliminar definitivamente?" else "¿Eliminar de la nube?")},

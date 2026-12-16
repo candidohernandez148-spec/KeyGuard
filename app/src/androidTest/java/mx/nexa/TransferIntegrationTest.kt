@@ -48,7 +48,8 @@ class TransferIntegrationTest {
                         repeat(ids.length()) { files.remove(ids.getLong(it)) }
                         obj("ok")
                     }
-                    "getMessage" -> files.getValue(q.getLong("message_id"))
+                    "getChatHistory" -> json("messages" to org.json.JSONArray(files.toSortedMap(reverseOrder()).values.toList()))
+                    "getMessage" -> files[q.getLong("message_id")] ?: throw MessageMissing()
                     "downloadFile" -> {
                         val id=q.getLong("file_id")
                         if(id==fail) throw IOException("simulated interruption")
@@ -104,8 +105,32 @@ class TransferIntegrationTest {
                 settings.writeBytes(forged)
                 Assert.assertTrue(runCatching { vault.settings(Uri.fromFile(settings),true) }.isFailure)
                 Assert.assertEquals("12",secrets.read("interval"))
+                val mark=vault.resumeKey()
+                secrets.put(mark+"-selection",org.json.JSONArray().put(json("id" to item.id,"uid" to item.uid,"hash" to item.hash)).toString())
+                secrets.put(mark,json("next" to 0,"dir" to Uri.fromFile(root).toString(),
+                    "folders" to json("test" to Uri.fromFile(root).toString()),"output" to Uri.fromFile(output).toString()).toString())
+                vault.resumeCopies()
+                Assert.assertNull(secrets.read(mark))
+                Assert.assertEquals(1,reads.getValue(first))
+                vault.star(item)
+                vault.snapshot()
+                val saved=files.keys.filter { it>item.id }
+                vault.save(emptyList())
+                vault.fromSnapshot()
+                Assert.assertEquals(item.uid,vault.entries.value.single().uid)
+                Assert.assertTrue(item.uid in vault.stars.value)
+                saved.forEach { files.remove(it) }
+                files.remove(second)
+                val before=vault.entries.value.single()
+                Assert.assertTrue(runCatching { vault.repair(before,Uri.fromFile(settings)) }.isFailure)
+                vault.repair(before,original)
+                val repaired=vault.entries.value.single()
+                Assert.assertEquals(first,repaired.parts.getLong(0))
+                Assert.assertNotEquals(second,repaired.parts.getLong(1))
+                vault.audit()
+                Assert.assertTrue(item.uid in vault.verified.value)
                 secrets.put("trash-days","60")
-                vault.edit(item,trash=System.currentTimeMillis())
+                vault.edit(repaired,trash=System.currentTimeMillis())
                 vault.local()
                 val inTrash=vault.entries.value.single()
                 Assert.assertTrue(inTrash.trashed>0)

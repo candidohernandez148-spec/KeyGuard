@@ -29,7 +29,8 @@ fun ScanButton(app:Drive) {
                 Engine.paper(pixels)
                 val rotation=when(android.media.ExifInterface(file.path).getAttributeInt("Orientation",1)){6->90;3->180;8->270;else->0}
                 val rotated=rotation==90 || rotation==270
-                PdfDocument().use { pdf->
+                val pdf=PdfDocument()
+                try {
                     val w=if(rotated) image.height else image.width
                     val h=if(rotated) image.width else image.height
                     val page=pdf.startPage(PdfDocument.PageInfo.Builder(w,h,1).create())
@@ -38,7 +39,7 @@ fun ScanButton(app:Drive) {
                     page.canvas.drawBitmap(pixels,0,image.width,-image.width/2f,-image.height/2f,image.width,image.height,false,null)
                     pdf.finishPage(page)
                     requireNotNull(app.contentResolver.openOutputStream(uri)).use { pdf.writeTo(it) }
-                }
+                } finally {pdf.close()}
                 report.value="PDF guardado en el destino elegido"
             } finally {file.delete()}
         } else if(file.isFile) file.delete()
