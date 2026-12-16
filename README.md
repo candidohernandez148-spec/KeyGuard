@@ -1,10 +1,10 @@
-# NexaDrive 0.8.0
+# NexaDrive 0.8.1
 
 Galería y archivos cifrados para Android ARM64 desde Android 8. La app utiliza la API de Telegram mediante TDLib oficial. Es independiente de Telegram. El mecanismo de almacenamiento usa documentos de Mensajes guardados o de un canal privado propio, sin servidor intermediario.
 
 ## Instalación y traslado desde las versiones de prueba
 
-Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.8.0 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
+Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.8.1 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
 
 1. Obtén las credenciales de aplicación en https://my.telegram.org/apps y configura el API ID y el hash en el teléfono. Nunca publiques claves, invitaciones ni códigos.
 2. Inicia sesión con una cuenta de Telegram existente. Copia la clave de la bóveda a un lugar seguro fuera del dispositivo. Si no existe un vínculo y ya tienes una clave, usa «Recuperar archivos».
@@ -17,7 +17,7 @@ En Fotos concede acceso a las fotos y videos que quieras ver. Mantén pulsada un
 
 En Colecciones se agrupan los medios por álbum, favoritos, hash duplicado, privada y papelera. Las acciones de organización aplican a copias de la nube. Para mover o renombrar un documento toca el nombre en Nube. Telegram debe permitir editar el mensaje del índice. La papelera se purga después del plazo elegido, salvo si se elige Sin límite, en la próxima sincronización completa sin errores de índices. Los borrados manuales definitivos no se pueden deshacer.
 
-En el avatar N → Ajustes → Elegir carpetas puedes marcar varios álbumes o todos los visibles. La selección se guarda por volumen y ruta. Las carpetas creadas después requieren volver a seleccionarlas. Al actualizar, se mantiene el alcance anterior de Camera hasta que elijas otras carpetas. Para ver todas las fotos, concede el acceso completo en Permisos de Android. Los álbumes locales se muestran incluso sin activar respaldos. Android programa el trabajo aproximadamente cada 1, 6, 12 o 24 horas desde la hora elegida según batería, red y permisos. La opción Wi-Fi requiere conexión sin límite de datos. La opción Otras carpetas acepta varias ubicaciones y usa la frecuencia elegida al programarse y excluye subcarpetas. El acceso parcial en Android limita los elementos disponibles. Desactiva los respaldos antes de cambiar de destino.
+En Colecciones → Elegir respaldo o N → Ajustes → Respaldo de fotos y videos puedes marcar varios álbumes o todos los visibles. La selección se guarda por volumen y ruta. Las carpetas creadas después requieren volver a seleccionarlas. Al actualizar, se mantiene el alcance anterior de Camera hasta que elijas otras carpetas. Para ver todas las fotos, concede el acceso completo en Permisos de Android. Los álbumes locales se muestran incluso sin activar respaldos. Android programa el trabajo aproximadamente cada 1, 6, 12 o 24 horas desde la hora elegida según batería, red y permisos. La opción Wi-Fi requiere conexión sin límite de datos. La opción Otras carpetas acepta varias ubicaciones y usa la frecuencia elegida al programarse y excluye subcarpetas. El acceso parcial en Android limita los elementos disponibles. Desactiva los respaldos antes de cambiar de destino.
 
 
 ## Privacidad y límites
@@ -155,3 +155,12 @@ Mostrar en el selector de Android se activa expresamente en ese mismo panel. Abr
 En Fotos, toca dos veces para ampliar y otra vez para restablecer. En pantalla completa de video arrastra verticalmente por el borde izquierdo para cambiar el brillo de esa ventana y por el derecho para ajustar el volumen multimedia. HEIC y HEVC dependen de los decodificadores del teléfono. Busca por extensión, tipo MIME o carpeta. Mantén pulsadas una o varias fotos y usa Lugar para asignar una ubicación de búsqueda local cifrada. Deja el campo vacío para quitarla. No se consulta ningún servicio de mapas.
 
 Para archivos nuevos grandes se usan bloques de 4 MiB cuando el motor reduce el paralelismo y de 8 MiB en condiciones normales. Los archivos antiguos conservan su tamaño de bloque original. El motor Rust omite la compresión redundante en bloques reconocidos como formatos ya comprimidos. Se mantienen el cifrado de cada bloque, la caché cifrada, la verificación de archivos completos y los controles de red y carga del sistema.
+
+
+## Carpetas en 0.8.1
+
+Abre Colecciones o Ajustes. NexaDrive consulta en segundo plano las carpetas con fotos o videos que Android permite leer. Toca Elegir respaldo y busca por nombre, ruta, almacenamiento interno o externo. Una carpeta con fotos y videos aparece una sola vez. La misma ruta en dos memorias conserva dos selecciones independientes.
+
+Al agregar archivos, la lista se actualiza mientras la pantalla está abierta y al volver a la app. La selección permanece intacta aunque retires la microSD. Marcar visibles y Desmarcar visibles solo cambian las filas filtradas. Las carpetas nuevas empiezan sin marcar. Guardar selección aplica los cambios y conserva el horario configurado. Volver descarta los cambios pendientes.
+
+Si Android limita el acceso, usa Dar acceso o Permisos en el selector. No se enumeran carpetas vacías, ocultas ni directorios ajenos a la biblioteca multimedia. Para documentos usa Ajustes → Otras carpetas → Agregar carpeta.

@@ -65,6 +65,32 @@ class GalleryTest {
         index.persist(900,900,key,rows,emptyList())
         Assert.assertTrue(index.read(900,900,key).isEmpty())
     }
+    @Test fun chooseOnlyRequestedFoldersAcrossRefresh() {
+        val app=screen.activity.application as Drive
+        val state=Discovery().apply {
+            full=true
+            loading=false
+            folders=listOf(BackupFolder("external_primary/DCIM/Camera","Cámara",3,1))
+        }
+        var saved:Set<String>?=null
+        var wireless=false
+        screen.setContent {
+            MaterialTheme {
+                FolderDialog(app,state,true,false,{}) { ids,wifi->saved=ids;wireless=wifi }
+            }
+        }
+        screen.onNodeWithText("Cámara").performClick()
+        screen.runOnIdle {
+            state.folders=state.folders+BackupFolder("card/WhatsApp/Images","WhatsApp",1,2)
+        }
+        screen.onNodeWithText("Guardar selección · 1").assertIsEnabled()
+        screen.onNodeWithText("WhatsApp").assertExists()
+        screen.onNodeWithText("Guardar selección · 1").performClick()
+        screen.runOnIdle {
+            Assert.assertEquals(setOf("external_primary/DCIM/Camera"),saved)
+            Assert.assertTrue(wireless)
+        }
+    }
     @Test fun navigateSelectSearchAndResize() {
         val drive=screen.activity.application as Drive
         val now=System.currentTimeMillis()

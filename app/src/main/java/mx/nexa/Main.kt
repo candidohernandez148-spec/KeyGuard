@@ -228,13 +228,6 @@ class Main:FragmentActivity() {
         var wifi by remember { mutableStateOf(app.secrets.read("wifi")!="no") }
         var chooseAlbums by remember { mutableStateOf(false) }
         var albumCount by remember { mutableIntStateOf(app.photoSelection()?.size ?: 1) }
-        if(chooseAlbums) FolderDialog(app,wifi,{chooseAlbums=false}) { ids,wireless ->
-            app.camera(ids.isNotEmpty(),wireless,ids)
-            wifi=wireless
-            cameraEnabled=ids.isNotEmpty()
-            albumCount=ids.size
-            chooseAlbums=false
-        }
         val stars by vault.stars.collectAsState()
         val uploads by app.uploads.rows.collectAsState()
         val progress by vault.progress.collectAsState()
@@ -260,6 +253,14 @@ class Main:FragmentActivity() {
         val paused by vault.paused.collectAsState()
         var tab by remember { mutableIntStateOf(3) }
         LaunchedEffect(shortcut) { if(shortcut in listOf(0,1,4,5)) {tab=shortcut;shortcut=-1} }
+        val discovery=rememberDiscovery(tab==4 || tab==2 || chooseAlbums)
+        if(chooseAlbums) FolderDialog(app,discovery,wifi,busy,{chooseAlbums=false}) { ids,wireless ->
+            app.camera(ids.isNotEmpty(),wireless,ids)
+            wifi=wireless
+            cameraEnabled=ids.isNotEmpty()
+            albumCount=ids.size
+            chooseAlbums=false
+        }
         val queueRequested by app.openQueue.collectAsState()
         LaunchedEffect(queueRequested) { if(queueRequested) { tab=1;app.openQueue.value=false } }
         var search by remember { mutableStateOf("") }
@@ -369,6 +370,7 @@ class Main:FragmentActivity() {
             batch?.takeIf { it.total>0 }?.let {
                 Text("Respaldo · ${it.done} de ${it.total} revisados",Modifier.padding(horizontal=16.dp),fontSize=12.sp)
             }
+            if(tab==4) DiscoveryButton(discovery){chooseAlbums=true}
             val gallery=tab in 3..5
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal=if(gallery) 0.dp else 16.dp),
                 verticalArrangement=Arrangement.spacedBy(if(gallery) 0.dp else 10.dp)) {
@@ -550,7 +552,7 @@ class Main:FragmentActivity() {
                         }) { Text("Quitar hora de inicio") }
                         Text("Respaldo de fotos y videos",fontWeight=FontWeight.Bold)
                         Text(if(cameraEnabled) "$albumCount carpetas · Cada $interval h según Android"+(if(wifi) " · Solo Wi-Fi" else "") else "Selecciona los álbumes del teléfono para respaldarlos.",fontSize=13.sp)
-                        Button(enabled=!busy,onClick={chooseAlbums=true}) { Text("Elegir carpetas") }
+                        DiscoveryButton(discovery){chooseAlbums=true}
                         if(cameraEnabled) {
                             var instant by remember { mutableStateOf(app.secrets.read("instant")=="yes") }
                             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -618,7 +620,7 @@ class Main:FragmentActivity() {
                         OutlinedButton(enabled=!busy,onClick={app.refreshLibrary()}) {Text("Recuperar todos los índices")}
                         OutlinedButton(onClick={if(show) show=false else verify {show=true}}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.8.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.8.1 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión")}
                     }
                 }

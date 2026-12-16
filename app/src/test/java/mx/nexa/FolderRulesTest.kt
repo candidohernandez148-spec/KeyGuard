@@ -25,4 +25,26 @@ class FolderRulesTest {
         assertFalse(FolderRules.pending(false,"new",emptySet()))
         assertTrue(FolderRules.pending(true,"new",setOf("existing")))
     }
+
+    @Test fun discoverAcrossVolumesAndRetainExplicitChoices() {
+        val catalog=FolderCatalog()
+        catalog.add("external_primary","DCIM/Camera/","1","Cámara","image/jpeg",15)
+        catalog.add("external_primary","DCIM/Camera/","1","Cámara","video/mp4",16)
+        catalog.add("external_primary","DCIM/Camera/","1","Cámara","image/jpeg",0)
+        catalog.add("external_primary","Download/","4","Descargas","application/pdf",10)
+        val picked=catalog.rows().single()
+        assertEquals(1,picked.photos)
+        assertEquals(1,picked.videos)
+        val selected=setOf(picked.id)
+        catalog.add("card","DCIM/Camera/","1","Cámara","image/heic",10)
+        catalog.add("external_primary","Android/media/com.whatsapp/Media/WhatsApp Images/","3","WhatsApp Images","image/png",36)
+        val rows=catalog.rows()
+        assertEquals(3,rows.size)
+        assertEquals(2,matchingFolders(rows,"camara",false,selected).size)
+        assertEquals(picked,matchingFolders(rows,"DCIM",true,selected).single())
+        assertEquals("WhatsApp Images",matchingFolders(rows,"com.whatsapp",false,selected).single().name)
+        assertEquals(1,matchingFolders(rows,"Externa · card",false,selected).size)
+        assertFalse(FolderRules.selected("card/DCIM/Camera","Camera",selected))
+        assertEquals(1,matchingFolders(rows,"",true,selected).size)
+    }
 }
