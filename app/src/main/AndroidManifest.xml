@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application android:name=".Drive" android:label="NexaDrive" android:allowBackup="false"
         android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:icon="@drawable/nexa">
+        <provider android:name=".CloudDocuments" android:authorities="${applicationId}.documents" android:permission="android.permission.MANAGE_DOCUMENTS" android:grantUriPermissions="true" android:exported="true">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER"/></intent-filter>
+        </provider>
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/updates"/>
         </provider>

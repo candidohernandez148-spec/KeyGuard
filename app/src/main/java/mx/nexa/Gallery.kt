@@ -91,7 +91,7 @@ private fun PhotoTile(tile:Tile,app:Drive,selected:Boolean,click:()->Unit,hold:(
         }
         if(tile.cloud!=null && tile.cloud.trashed>0) {
             val days=CloudRemoval.daysLeft(tile.cloud.trashed,System.currentTimeMillis(),tile.cloud.trashDays)
-            Text("$days días",Modifier.align(Alignment.TopEnd).padding(4.dp)
+            Text(if(tile.cloud.trashDays==0) "Sin límite" else "$days días",Modifier.align(Alignment.TopEnd).padding(4.dp)
                 .background(Color.Black.copy(alpha=.72f),RoundedCornerShape(8.dp)).padding(horizontal=5.dp),
                 fontSize=11.sp,color=Color.White)
         }
@@ -301,6 +301,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     var grouping by remember { mutableIntStateOf(prefs.getInt("grouping",0)) }
     val queue by app.uploads.rows.collectAsState()
     val checked by app.vault.verified.collectAsState()
+    val batch by app.vault.batch.collectAsState()
     val states=remember(queue) { queue.filter { it.stamp.isNotBlank() && it.owner==app.td.owner }.associateBy {it.stamp} }
     var viewer by remember { mutableStateOf<Tile?>(null) }
     var action by remember { mutableStateOf("") }
@@ -498,7 +499,8 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                 if(collections && album.isNotEmpty() && selected.size==1) {
                     TextButton(onClick={
                         val map=org.json.JSONObject(app.secrets.read("covers-$owner") ?: "{}")
-                        map.put(album,selected.first().key)
+                        map.put(album,selected.first().cloud?.let {"cloud-${it.id}"} ?: selected.first().key)
+                        app.secrets.put(app.vault.scopeName("dirty"),System.currentTimeMillis().toString())
                         app.secrets.put("covers-$owner",map.toString())
                         chosen=emptySet()
                         coverVersion++
@@ -558,7 +560,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                 items(albums.size,key={albums[it].first}) { i->
                     val pair=albums[i]
                     Column {
-                        PhotoTile(pair.second.firstOrNull { it.key==covers[pair.first] } ?: pair.second.first(),app,false,{album=pair.first},{album=pair.first},cover=true)
+                        PhotoTile(pair.second.firstOrNull { it.key==covers[pair.first] || (it.cloud!=null && "cloud-${it.cloud.id}"==covers[pair.first]) } ?: pair.second.first(),app,false,{album=pair.first},{album=pair.first},cover=true)
                         Text(pair.first,Modifier.clickable {album=pair.first}.padding(top=7.dp,start=3.dp),fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
                         Text("${pair.second.size} elementos",Modifier.padding(start=3.dp),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
                     }
@@ -649,6 +651,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                         PhotoTile(tile,app,tile.key in chosen,{ if(chosen.isNotEmpty()) toggle() else {focus.clearFocus();viewer=tile} },toggle,
                             star=tile.cloud?.uid in stars,selecting=chosen.isNotEmpty(),status=when {
                                 bin -> ""
+                                tile.local!=null && batch?.source==tile.local.stamp -> "Subiendo"
                                 tile.cloud?.uid in checked -> "Verificada"
                                 tile.cloud!=null -> ""
                                 else -> when(states[tile.local?.stamp]?.state) {

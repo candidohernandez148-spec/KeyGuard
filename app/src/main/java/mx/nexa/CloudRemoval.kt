@@ -13,6 +13,7 @@ object CloudRemoval {
     fun confirmation(count:Int,withoutLocal:Int,period:Int=30):String {
         val title=if(count==1) "Se moverá una copia de Telegram a la papelera." else "Se moverán $count copias de Telegram a la papelera."
         val warning=if(withoutLocal==0) "" else " No hay copia local identificada para $withoutLocal. Descarga lo que quieras conservar antes de continuar."
+        if(period==0) return "$title No se borrará ningún archivo del teléfono. Sin vencimiento automático.$warning"
         return "$title No se borrará ningún archivo del teléfono. Puedes restaurar durante ${GalleryRules.days(period)} días. Después se eliminarán los datos al sincronizar.$warning"
     }
 }

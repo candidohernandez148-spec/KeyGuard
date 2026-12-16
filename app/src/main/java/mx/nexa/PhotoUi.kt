@@ -63,7 +63,7 @@ fun Symbol(mark:Mark,label:String?=null,sizeDp:Int=24,tint:Color=LocalContentCol
 }
 
 @Composable
-fun PhotoHeader(tab:Int,label:String,waiting:Int,busy:Boolean,onTab:(Int)->Unit,sync:()->Unit) {
+fun PhotoHeader(tab:Int,label:String,waiting:Int,busy:Boolean,onTab:(Int)->Unit,sync:()->Unit,fraction:Float?=null) {
     val colors=MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
         if(tab==1 || tab==2) IconButton(onClick={onTab(3)}) { Symbol(Mark.Back,"Volver") }
@@ -78,6 +78,7 @@ fun PhotoHeader(tab:Int,label:String,waiting:Int,busy:Boolean,onTab:(Int)->Unit,
         }
         if(tab==2 || tab==1) IconButton(enabled=!busy,onClick=sync){Symbol(Mark.Sync,"Sincronizar")}
         if(tab!=2) IconButton(onClick={onTab(2)},modifier=Modifier.semantics { contentDescription="Ajustes" }) {
+            if(fraction!=null) CircularProgressIndicator(progress={fraction.coerceIn(0f,1f)},modifier=Modifier.size(43.dp),strokeWidth=3.dp)
             Box(Modifier.size(34.dp).background(Color(0xFF365EB0),CircleShape),contentAlignment=Alignment.Center) {
                 Text("N",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Medium)
             }

@@ -105,11 +105,16 @@ class CameraWorker(ctx:Context,p:androidx.work.WorkerParameters):androidx.work.C
         try {
             withTimeout(60000){ app.ready.first { it } }
             check(owner!=0L && app.td.owner==owner && app.canReadGallery())
+            app.vault.runTask("Comprobar cambios en Telegram") {
+                check(owner==app.td.owner && app.vault.sync(force=true,auto=true)) { "Sincronización incompleta" }
+            }
             val known=app.vault.entries.value.map { it.source }.toHashSet()
             val selected=app.photoSelection()
             val media=app.listDeviceMedia()
             val pending=media.filter { FolderRules.pending(FolderRules.selected(it.folderId,it.album,selected),it.stamp,known) }
+            app.vault.batch.value=BackupBatch(owner,0,pending.size)
             for((index,item) in pending.withIndex()) {
+                app.vault.batch.value=BackupBatch(owner,index,pending.size,item.stamp)
                 ensureActive()
                 if(app.secrets.read("camera")!="yes") break
                 if(app.secrets.read("wifi")=="yes") {
@@ -124,12 +129,14 @@ class CameraWorker(ctx:Context,p:androidx.work.WorkerParameters):androidx.work.C
                     app.vault.upload(item.uri,if(item.album.equals("Camera",true)) "Cámara" else item.album,item.stamp,item.date)
                 }
             }
+            app.secrets.put(app.vault.scopeName("last-backup"),System.currentTimeMillis().toString())
             Result.success()
         } catch(e:Exception) {
             if(e is CancellationException && e !is TimeoutCancellationException) throw e
             app.td.error.value="Respaldo de fotos pendiente. Comprueba acceso a Fotos y conexión."
             if(Reliability.canRetry(runAttemptCount,e)) Result.retry() else Result.failure()
         } finally {
+            app.vault.batch.value=null
             if(inputData.getBoolean("watch",false) && !isStopped && owner==app.td.owner) app.watchPhotos()
         }
     }

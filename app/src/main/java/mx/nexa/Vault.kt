@@ -12,6 +12,7 @@ import java.security.MessageDigest
 import java.util.UUID
 
 private const val CHUNK=8*1024*1024
+private const val REMOVED="NX1/excluded"
 private const val INDEX="NX1/index"
 
 data class Entry(val id:Long,val meta:JSONObject) {
@@ -26,6 +27,7 @@ data class Entry(val id:Long,val meta:JSONObject) {
     val privateItem=meta.optBoolean("private")
     val trashDays=GalleryRules.days(meta.optInt("trashDays",30))
     val trashed=meta.optLong("trash")
+    val chunk=meta.optInt("chunk",CHUNK).also {require(it==CHUNK || it==CHUNK/2)}
     val parts=meta.getJSONArray("parts")
 }
 class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:EncryptedIndex=EncryptedIndex(ctx,store)) {
@@ -38,6 +40,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
     private val key get()=requireNotNull(store.read("key")).bytes()
     val blocks=Blocks(ctx,store)
     val meter=MutableStateFlow<TransferMeter?>(null)
+    val batch=MutableStateFlow<BackupBatch?>(null)
     val verified=MutableStateFlow<Set<String>>(emptySet())
     val report=MutableStateFlow("")
     private fun tick(name:String,done:Long,total:Long,start:Long) {
@@ -69,6 +72,8 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
     }.getOrNull()
     internal fun save(list:List<Entry>) {
         database.persist(td.saved,td.owner,key,entries.value,list)
+        if(list.size!=entries.value.size || list.indices.any { entries.value[it]!==list[it] })
+            store.put(scopeName("dirty"),System.currentTimeMillis().toString())
         entries.value=list
         val legacy=stars.value
         stars.value=list.filter { it.meta.optBoolean("star",it.uid in legacy) }.map { it.uid }.toSet()
@@ -121,6 +126,9 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         val known=entries.value.associateBy { it.id }
         val recovered=linkedMapOf<Long,Entry>()
         val secret=key
+        val cursorRemoved=store.read(scopeName("exclusion-cursor"))?.toLongOrNull() ?: 0L
+        val removed=exclusions()
+        var ledgerChanged=false
         var skipped=0
         val complete=Reliability.scan<JSONObject>(fetch={ cursor ->
             checkpoint()
@@ -137,6 +145,24 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         },id={it.getLong("id")}) visit@{ msg ->
             val id=msg.getLong("id")
             val c=msg.optJSONObject("content") ?: return@visit
+            if(c.optJSONObject("caption")?.optString("text")==REMOVED && msg.isNull("sending_state")) {
+                if(id>cursorRemoved) {
+                    try {
+                        val bytes=td.read(msg,REMOVED)
+                        val row=JSONObject(Engine.transform(secret,bytes,REMOVED.toByteArray(),true).decodeToString())
+                        if(row.getLong("chat")==chat && row.getLong("account")==td.saved) {
+                            val size=row.getLong("size").toString()
+                            val hash=row.getString("sha")
+                            val group=removed.optJSONObject(size) ?: JSONObject()
+                            group.put(hash,maxOf(group.optLong(hash),row.getLong("at")))
+                            removed.put(size,group)
+                            ledgerChanged=true
+                        }
+                    } catch(e:CancellationException){throw e}
+                      catch(_:Exception){skipped++}
+                }
+                return@visit
+            }
             if(c.optString("@type")!="messageDocument" || c.optJSONObject("caption")?.optString("text")!=INDEX ||
                 !msg.isNull("sending_state")) return@visit
             val local=known[id]
@@ -166,6 +192,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         if(skipped>0) td.error.value="$skipped índices sin abrir. Verifica la clave. Se conservó el índice anterior."
         else if(full && known.keys.any { it !in recovered && it in merged })
             td.error.value="Historial incompleto. Se conservaron los archivos locales sin confirmar."
+        if(ledgerChanged) store.put(exclusionsKey,removed.toString())
         for(item in recovered.values) {
             val prior=known[item.id]
             if(item.trashed>0 && (prior==null || prior.trashed!=item.trashed)) rememberRemoval(item,item.trashed)
@@ -174,7 +201,10 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         save(merged.values.toList())
         if(complete && skipped==0) {
             val now=System.currentTimeMillis()
-            if(full || stopped) store.put("watermark-$chat",high.toString())
+            if(full || stopped) {
+                store.put("watermark-$chat",high.toString())
+                store.put(scopeName("exclusion-cursor"),high.toString())
+            }
             if(full) {
                 store.put("full-$chat",now.toString())
                 store.remove("rebuild-${td.saved}-$chat")
@@ -241,7 +271,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         if(source.isNotBlank() && entries.value.any { it.source==source && it.trashed==0L }) return
         td.verifyDestination()
         if(store.read("dedup")!="off") {
-            val candidates=entries.value.filter { it.trashed==0L && !it.privateItem && (length<0L || it.size==length) }
+            val candidates=entries.value.filter { it.trashed==0L && (manualAt==0L || !it.privateItem) && (length<0L || it.size==length) }
             if(candidates.isNotEmpty()) {
                 progress.value="Buscando duplicados"
                 val fingerprint=ctx.hashLocal(uri)
@@ -259,6 +289,8 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         var size=0L
         val stamp=MessageDigest.getInstance("SHA-256").digest("partial-${td.owner}-$uri-$folder".toByteArray()).b64()
         val previous=store.read(stamp)?.takeUnless { it=="{}" }?.let { JSONObject(it) }
+        val chunk=previous?.optInt("chunk",CHUNK) ?: if(length>2L*CHUNK && blocks.lanes==1) CHUNK/2 else CHUNK
+        require(chunk==CHUNK || chunk==CHUNK/2)
         val resume=previous?.optJSONArray("checks")
         val checks=JSONArray()
         val token=previous?.getString("uid") ?: uid
@@ -277,7 +309,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
                 coroutineScope {
                     val jobs=mutableListOf<Deferred<Triple<Long,String,Int>>>()
                     for(slot in 0 until window) {
-                        val buf=ByteArray(CHUNK)
+                        val buf=ByteArray(chunk)
                         var n=0
                         while(n<buf.size) {
                             val count=input.read(buf,n,buf.size-n)
@@ -306,7 +338,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
                         checks.put(hash)
                         size+=n
                         tick(name,size,length,started)
-                        store.put(stamp,json("checks" to checks,"uid" to token,"parts" to parts).toString())
+                        store.put(stamp,json("chunk" to chunk,"checks" to checks,"uid" to token,"parts" to parts).toString())
                     }
                 }
                 blocks.throttle(sentBytes,batchStart)
@@ -315,7 +347,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         check(length<0 || size==length) { "El archivo cambió durante la subida" }
         val hash=digest.digest().b64()
         val mime=cr.getType(uri) ?: "application/octet-stream"
-        val meta=json("name" to name,"folder" to folder,"size" to size,"uid" to token,"parts" to parts,
+        val meta=json("chunk" to chunk,"name" to name,"folder" to folder,"size" to size,"uid" to token,"parts" to parts,
             "sha" to hash,"mime" to mime,"source" to source,"date" to (date.takeIf { it>0 } ?: System.currentTimeMillis()))
         if(GalleryRules.media(mime)) ctx.thumbnail(uri)?.let { meta.put("thumb",it) }
         commit(meta)
@@ -454,7 +486,8 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         }
     }
     suspend fun delete(e:Entry) {
-        val verified=current(e)
+        val batch=MutableStateFlow<BackupBatch?>(null)
+    val verified=current(e)
         check(e.trashed>0 && verified.optLong("trash")==e.trashed) { "Primero mueve el archivo a la papelera." }
         rememberRemoval(e,e.trashed)
         val ids=mutableListOf<Long>()
@@ -464,6 +497,9 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
             require(c.optJSONObject("caption")?.optString("text")==Rules.part(e.uid,i))
             ids.add(id)
         }
+        // Persist an encrypted exclusion before removing the last retrievable reference.
+        push(json("chat" to td.owner,"account" to td.saved,"sha" to e.hash,"size" to e.size,"at" to e.trashed)
+            .toString().toByteArray(),REMOVED)
         ids.add(e.id)
         ids.chunked(100).forEach {
             td.call(obj("deleteMessages","chat_id" to td.owner,"message_ids" to JSONArray(it),"revoke" to true))

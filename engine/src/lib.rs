@@ -2,6 +2,11 @@ use aes_gcm::{aead::{Aead, AeadCore, OsRng, Payload}, Aes256Gcm, KeyInit, Nonce}
 use jni::{JNIEnv, objects::{JByteArray, JObject}, sys::{jboolean,jbyteArray}};
 
 const LIMIT:usize = 16*1024*1024;
+fn packed(data:&[u8])->bool {
+    data.starts_with(&[0xff,0xd8,0xff]) || data.starts_with(b"\x89PNG") ||
+    data.starts_with(b"PK\x03\x04") || data.starts_with(b"\x1f\x8b") ||
+    data.get(4..8)==Some(b"ftyp") || data.get(8..12)==Some(b"WEBP")
+}
 fn process(key:&[u8], data:&[u8], context:&[u8], decode:bool)->Option<Vec<u8>> {
     let cipher=Aes256Gcm::new_from_slice(key).ok()?;
     if decode {
@@ -15,8 +20,8 @@ fn process(key:&[u8], data:&[u8], context:&[u8], decode:bool)->Option<Vec<u8>> {
         }
     }
     if data.len()>LIMIT {return None}
-    let compressed=zstd::bulk::compress(data,2).ok()?;
-    let smaller=compressed.len()<data.len();
+    let compressed=if packed(data) || data.len()<128 {Vec::new()} else {zstd::bulk::compress(data,2).ok()?};
+    let smaller=!compressed.is_empty() && compressed.len()<data.len();
     let mut bytes=vec![smaller as u8];
     bytes.extend_from_slice(if smaller {&compressed} else {data});
     let nonce=Aes256Gcm::generate_nonce(&mut OsRng);
@@ -82,4 +87,16 @@ fn paper_range() {
     assert_eq!(grayscale(0),-16777216);
     assert_eq!(grayscale(-1),-1);
     assert!((0..255).all(|i|grayscale(i*65793)<=grayscale((i+1)*65793)));
+}
+
+#[test]
+fn compressed_formats_remain_authenticated() {
+    for header in [b"PK\x03\x04".as_slice(),b"\x89PNG",b"0000ftyp",b"RIFF0000WEBP"] {
+        let mut bytes=header.to_vec();
+        bytes.resize(2048,0);
+        assert!(packed(&bytes));
+        let encoded=process(&[2;32],&bytes,b"context",false).unwrap();
+        assert_eq!(encoded.len(),bytes.len()+29);
+        assert_eq!(process(&[2;32],&encoded,b"context",true).unwrap(),bytes);
+    }
 }

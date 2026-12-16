@@ -98,6 +98,9 @@ class Backup(context:Context, params:WorkerParameters):CoroutineWorker(context,p
             withTimeout(60000) { app.ready.first { it } }
             val owner=inputData.getLong("owner",0)
             if(app.td.owner!=owner) return@withContext Result.failure()
+            app.vault.runTask("Verificar exclusiones") {
+                check(owner==app.td.owner && app.vault.sync(force=true,auto=true))
+            }
             val children=DocumentsContract.buildChildDocumentsUriUsingTree(root,DocumentsContract.getTreeDocumentId(root))
             val columns=arrayOf(Document.COLUMN_DOCUMENT_ID,Document.COLUMN_MIME_TYPE,Document.COLUMN_SIZE,Document.COLUMN_LAST_MODIFIED)
             requireNotNull(cr.query(children,columns,null,null,null)).use { cursor ->

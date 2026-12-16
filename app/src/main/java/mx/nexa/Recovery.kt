@@ -41,7 +41,19 @@ suspend fun Vault.snapshot() {
                 ids.put(push(buf.copyOf(n),"$SNAP/$uid/${ids.length()}"))
             }
         }
-        push(json("parts" to ids,"uid" to uid,"size" to tmp.length()).toString().toByteArray(),SNAP)
+        val manifest=json("parts" to ids,"uid" to uid,"size" to tmp.length(),"covers" to portableCovers())
+        val id=push(manifest.toString().toByteArray(),SNAP)
+        val secret=requireNotNull(store.read("key")).bytes()
+        val copy=Engine.transform(secret,td.read(td.message(id),SNAP),SNAP.toByteArray(),true)
+        check(JSONObject(copy.decodeToString()).getString("uid")==uid)
+        val digest=MessageDigest.getInstance("SHA-256")
+        for(i in 0 until ids.length()) {
+            val tag="$SNAP/$uid/$i"
+            digest.update(Engine.transform(secret,td.read(td.message(ids.getLong(i)),tag),tag.toByteArray(),true))
+        }
+        check(digest.digest().b64()==ctx.hashLocal(Uri.fromFile(tmp)))
+        store.put(scopeName("snapshot-at"),System.currentTimeMillis().toString())
+        store.remove(scopeName("dirty"))
         report.value="Índice guardado en Telegram · ${rows.size} registros"
     } finally { tmp.delete() }
 }
@@ -78,6 +90,7 @@ suspend fun Vault.fromSnapshot() {
                     } catch(_:MessageMissing) { continue }
                 }
                 save((entries.value+recovered).sortedByDescending { it.id })
+                restoreCovers(meta.optJSONObject("covers"))
                 report.value="Índice recuperado · ${recovered.size} entradas comprobadas"
                 return
             } finally {tmp.delete()}
@@ -98,7 +111,7 @@ suspend fun Vault.repair(e:Entry,uri:Uri) {
     requireNotNull(ctx.contentResolver.openInputStream(uri)).use { input->
         for(i in 0 until parts.length()) {
             currentCoroutineContext().ensureActive()
-            val bytes=ByteArray(minOf(8388608L,e.size-i*8388608L).toInt())
+            val bytes=ByteArray(minOf(e.chunk.toLong(),e.size-i*e.chunk.toLong()).toInt())
             java.io.DataInputStream(input).readFully(bytes)
             digest.update(bytes)
             val same=try { block(e,i,true).contentEquals(bytes) }

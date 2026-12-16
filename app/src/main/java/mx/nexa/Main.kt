@@ -196,6 +196,19 @@ class Main:FragmentActivity() {
             }) {Text("Subir")}},dismissButton={TextButton(onClick={incoming=emptyList()}){Text("Cancelar")}})
 
         val all by vault.entries.collectAsState()
+        var emptyBin by remember {mutableStateOf<List<Entry>>(emptyList())}
+        var emptyCode by remember {mutableStateOf("")}
+        if(emptyBin.isNotEmpty()) AlertDialog(onDismissRequest={emptyBin=emptyList()},
+            title={Text("Vaciar papelera de Telegram")},
+            text={Column {
+                Text("Se eliminarán definitivamente ${emptyBin.size} copias de Telegram. Los originales del teléfono se conservan. Escribe la cantidad para confirmar.")
+                Field("Cantidad",emptyCode){emptyCode=it.take(8)}
+            }},
+            confirmButton={TextButton(enabled=emptyCode==emptyBin.size.toString() && !vault.busy.collectAsState().value,onClick={
+                val batch=emptyBin
+                emptyBin=emptyList()
+                app.task("Vaciar papelera"){for(e in batch){currentCoroutineContext().ensureActive();delete(e)}}
+            }){Text("Eliminar definitivamente")}},dismissButton={TextButton(onClick={emptyBin=emptyList()}){Text("Cancelar")}})
         var bin by remember { mutableStateOf(false) }
         val entries=remember(all,bin) { all.filter { GalleryRules.permitted(it.privateItem,false,it.trashed>0,bin) } }
         var fix by remember { mutableStateOf<Entry?>(null) }
@@ -348,7 +361,14 @@ class Main:FragmentActivity() {
         val timelineState=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         Column(Modifier.fillMaxSize()) {
             if(linkProgress.isNotBlank()) Text(linkProgress,Modifier.fillMaxWidth().padding(horizontal=16.dp),fontSize=13.sp)
-            PhotoHeader(tab,tabs[tab],uploads.size,busy,switchTab,{app.refresh()})
+            val batch by vault.batch.collectAsState()
+            val meter by vault.meter.collectAsState()
+            val fraction=batch?.takeIf { it.total>0 }?.let { it.done.toFloat()/it.total }
+                ?: meter?.takeIf { it.total>0 }?.let { it.done.toFloat()/it.total }
+            PhotoHeader(tab,tabs[tab],uploads.size,busy,switchTab,{app.refresh()},fraction)
+            batch?.takeIf { it.total>0 }?.let {
+                Text("Respaldo · ${it.done} de ${it.total} revisados",Modifier.padding(horizontal=16.dp),fontSize=12.sp)
+            }
             val gallery=tab in 3..5
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal=if(gallery) 0.dp else 16.dp),
                 verticalArrangement=Arrangement.spacedBy(if(gallery) 0.dp else 10.dp)) {
@@ -384,7 +404,9 @@ class Main:FragmentActivity() {
                             restoreSet=entries;restoreOwner=app.td.owner;confirmRestore=true
                         }) {Text("Descargar biblioteca")}
                         Field("Buscar archivos",search){search=it}
-                        Field("Carpeta de destino · vacía para ver todo",folder){folder=it}
+                        if(bin) TextButton(enabled=!busy && entries.isNotEmpty(),onClick={emptyCode="";emptyBin=entries.toList()}) {
+                            Text("Vaciar toda la papelera · ${entries.size}",color=MaterialTheme.colorScheme.error)
+                        } else Field("Carpeta de destino · vacía para ver todo",folder){folder=it}
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             AssistChip(onClick={sort=(sort+1)%3},label={Text(listOf("Recientes","Nombre","Tamaño")[sort])})
                             FilterChip(!bin && folder.isEmpty() && !favorites,{folder="";favorites=false;bin=false},{Text("Todo")})
@@ -414,7 +436,7 @@ class Main:FragmentActivity() {
                                         editing=e;rename=e.name;move=e.folder
                                     }.padding(vertical=12.dp)) {
                                         Text(e.name,fontWeight=FontWeight.Medium,maxLines=2)
-                                        if(bin) Text("${CloudRemoval.daysLeft(e.trashed,System.currentTimeMillis(),e.trashDays)} días restantes",fontSize=12.sp)
+                                        if(bin) Text(if(e.trashDays==0) "Sin vencimiento" else "${CloudRemoval.daysLeft(e.trashed,System.currentTimeMillis(),e.trashDays)} días restantes",fontSize=12.sp)
                                         Text(Formatter.formatShortFileSize(this@Main,e.size)+" · "+e.folder.ifBlank{"Raíz"}+
                                             (if((sizes[e.hash]?:0)>1) " · Duplicado" else ""),fontSize=12.sp)
                                     }
@@ -496,10 +518,10 @@ class Main:FragmentActivity() {
                         ScanButton(app)
                         TextButton(onClick={app.widget(null)}){Text("Quitar foto del widget")}
                         Text("Papelera de Telegram",fontWeight=FontWeight.Bold)
-                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            for(days in listOf(30,60)) FilterChip(period==days,{
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            for(days in listOf(30,60,90,0)) FilterChip(period==days,{
                                 app.secrets.put("trash-days",days.toString());period=days
-                            },{Text("$days días")},enabled=!busy)
+                            },{Text(if(days==0) "Sin límite" else "$days días")},enabled=!busy)
                         }
                         Text("Solo para nuevas eliminaciones. Los originales del teléfono se conservan.",fontSize=13.sp)
                         Text("Frecuencia de respaldo",fontWeight=FontWeight.Bold)
@@ -596,7 +618,7 @@ class Main:FragmentActivity() {
                         OutlinedButton(enabled=!busy,onClick={app.refreshLibrary()}) {Text("Recuperar todos los índices")}
                         OutlinedButton(onClick={if(show) show=false else verify {show=true}}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.7.2 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.8.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión")}
                     }
                 }
@@ -638,7 +660,7 @@ class Main:FragmentActivity() {
                     Checkbox(checked=forget,onCheckedChange={forget=it})
                     Text("Olvidar vínculo en este teléfono")
                 }
-            } else Text(if(bin) "Se eliminará ${pending?.name} y sus bloques del destino. Es irreversible." else "Se moverá ${pending?.name} a la papelera de NexaDrive durante ${app.vault.retentionDays()} días. El teléfono se conserva sin cambios. Comprueba que tienes una copia local antes de continuar.")},
+            } else Text(if(bin) "Se eliminará ${pending?.name} y sus bloques del destino. Es irreversible." else CloudRemoval.confirmation(1,1,app.vault.retentionDays()))},
             confirmButton={TextButton(onClick={
                 if(logout) app.signOut(forget) else pending?.let { entry ->
                     if(entry.trashed>0) app.task("Borrar"){ delete(entry) }

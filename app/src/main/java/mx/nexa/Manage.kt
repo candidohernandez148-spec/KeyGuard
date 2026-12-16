@@ -95,6 +95,14 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                 if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
                 if(report.isNotBlank()) Text(report)
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+                    Diagnostics(app)
+                    Toggle("Índice diario en Telegram si hay cambios",store.read("auto-index")=="yes",!busy){app.automaticIndex(it)}
+                    Text("Usa el destino activo en una red sin límite. La verificación vuelve a descargar el índice cifrado.",fontSize=12.sp)
+                    val locked by app.pin.collectAsState()
+                    Toggle("Mostrar en el selector de Android",store.read("system-picker")=="yes",!locked) {
+                        store.put("system-picker",if(it) "yes" else "no");app.notifyPicker()
+                    }
+                    Text("Solo lectura. Las apps podrán leer las copias que elijas. Se desactiva mientras uses el bloqueo. Se excluyen Privada y Papelera.",fontSize=12.sp)
                     Text("Tamaño original · ${app.td.location.collectAsState().value}",fontSize=14.sp)
                     Text(Formatter.formatFileSize(app,active.sumOf { it.size }),style=MaterialTheme.typography.headlineLarge)
                     Usage(app,stats)

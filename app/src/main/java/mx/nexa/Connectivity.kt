@@ -112,3 +112,31 @@ class SyncWorker(ctx:Context,p:WorkerParameters):CoroutineWorker(ctx,p) {
         }
     }
 }
+
+fun Drive.automaticIndex(enabled:Boolean) {
+    secrets.put("auto-index",if(enabled) "yes" else "no")
+    val wm=WorkManager.getInstance(this)
+    if(!enabled) {wm.cancelUniqueWork("daily-index");return}
+    val work=PeriodicWorkRequestBuilder<IndexBackupWorker>(24,TimeUnit.HOURS)
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build()).build()
+    wm.enqueueUniquePeriodicWork("daily-index",ExistingPeriodicWorkPolicy.UPDATE,work)
+}
+class IndexBackupWorker(ctx:Context,p:WorkerParameters):CoroutineWorker(ctx,p) {
+    override suspend fun doWork():Result=withContext(Dispatchers.IO) {
+        val app=applicationContext as Drive
+        if(app.secrets.read("auto-index")!="yes") return@withContext Result.success()
+        try {
+            withTimeout(60000) { app.ready.first { it } }
+            val v=app.vault
+            v.runTask("Copia del índice") {
+                check(v.sync(force=true,auto=true))
+                if(v.entries.value.isNotEmpty() && app.secrets.read("auto-index")=="yes" &&
+                    (v.store.read(v.scopeName("dirty"))!=null || v.store.read(v.scopeName("snapshot-at"))==null)) v.snapshot()
+            }
+            Result.success()
+        } catch(e:Exception) {
+            if(e is CancellationException && e !is TimeoutCancellationException) throw e
+            if(runAttemptCount<2) Result.retry() else Result.failure()
+        }
+    }
+}

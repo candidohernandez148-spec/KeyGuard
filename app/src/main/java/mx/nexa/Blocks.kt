@@ -54,7 +54,8 @@ class VaultSource(private val vault:Vault,private val entry:Entry):MediaDataSour
     @Synchronized override fun readAt(position:Long,target:ByteArray,offset:Int,size:Int):Int {
         if(position<0 || position>=entry.size) return -1
         if(size==0) return 0
-        val (part,inside)=TransferTools.partOffset(position)
+        val part=position/entry.chunk
+        val inside=(position%entry.chunk).toInt()
         if(owner!=vault.td.owner || !active.isActive) throw IOException("Sesión cerrada")
         if(part!=last) {
             try {

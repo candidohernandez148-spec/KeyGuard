@@ -54,6 +54,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
         vault=Vault(this,td,secrets)
         uploads=Queue(this)
         network.start()
+        scope.launch { combine(ready,pin,td.location) { a,b,c -> Triple(a,b,c) }.collect { notifyPicker() } }
         scope.launch { uploads.observe() }
         scope.launch { monitor() }
         scope.launch {
@@ -248,6 +249,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
         notice.value=""
         stop()
         uploads.saved.value=null
+        automaticIndex(false)
         deviceSync(false)
         releaseAlerts(false)
         widget(null)

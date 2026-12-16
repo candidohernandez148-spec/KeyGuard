@@ -178,11 +178,20 @@ class TransferIntegrationTest {
                 Assert.assertEquals(0L,vault.entries.value.single().trashed)
                 vault.edit(vault.entries.value.single(),trash=System.currentTimeMillis())
                 vault.delete(vault.entries.value.single())
-                Assert.assertTrue(files.isEmpty())
+                Assert.assertEquals(1,files.size)
                 Assert.assertTrue(vault.recent().isEmpty())
                 Assert.assertEquals(isolated.hashLocal(original),isolated.hashLocal(Uri.fromFile(output)))
-                vault.upload(original,"test")
-                Assert.assertTrue(files.isEmpty())
+                // Simulate a second installation without local exclusions.
+                secrets.remove(CloudRemoval.exclusionKey(gateway.saved,gateway.owner))
+                secrets.remove(vault.scopeName("exclusion-cursor"))
+                val other=Vault(isolated,gateway,secrets,vault.database)
+                Assert.assertTrue(other.sync(force=true,auto=true))
+                other.upload(original,"test")
+                Assert.assertEquals(1,files.size)
+                Assert.assertTrue(other.entries.value.isEmpty())
+                Assert.assertFalse(GalleryRules.expired(1L,Long.MAX_VALUE,0))
+                Assert.assertFalse(GalleryRules.expired(1L,89L*86400000L,90))
+                Assert.assertTrue(GalleryRules.expired(1L,91L*86400000L,90))
             }
         } finally {
             root.deleteRecursively()
