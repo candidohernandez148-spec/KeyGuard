@@ -15,9 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.automirrored.filled.List
+
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -48,11 +46,13 @@ class Main:FragmentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             val dark=isSystemInDarkTheme()
-            val scheme=if(dark) darkColorScheme(primary=Color(0xFF79E6C4),onPrimary=Color(0xFF00382E),
-                surface=Color.Black,background=Color.Black,primaryContainer=Color(0xFF17443C),
-                onPrimaryContainer=Color(0xFFB4F9E4))
-            else lightColorScheme(primary=Color(0xFF006B58),surface=Color(0xFFF7FAF9),background=Color(0xFFF7FAF9),
-                primaryContainer=Color(0xFFCCF5E9),onPrimaryContainer=Color(0xFF073D35))
+            val scheme=if(dark) darkColorScheme(
+                primary=Color(0xFFA8C7FA),onPrimary=Color(0xFF062E6F),surface=Color.Black,background=Color.Black,
+                onSurface=Color(0xFFE3E3E3),onSurfaceVariant=Color(0xFFC4C7C5),surfaceContainer=Color(0xFF16181C),
+                surfaceVariant=Color(0xFF292C32),primaryContainer=Color(0xFF084288),onPrimaryContainer=Color(0xFFD3E3FD))
+            else lightColorScheme(primary=Color(0xFF0B57D0),onPrimary=Color.White,surface=Color.White,background=Color.White,
+                onSurface=Color(0xFF1F1F1F),onSurfaceVariant=Color(0xFF444746),surfaceContainer=Color(0xFFF1F4F9),
+                surfaceVariant=Color(0xFFE8EDF5),primaryContainer=Color(0xFFD3E3FD),onPrimaryContainer=Color(0xFF041E49))
             MaterialTheme(colorScheme=scheme) {
                 Surface(Modifier.fillMaxSize()) {
                     val diagnostic by app.diagnostic.collectAsState()
@@ -60,16 +60,9 @@ class Main:FragmentActivity() {
                     val stage by app.td.stage.collectAsState()
                     val ready by app.ready.collectAsState()
                     val pin by app.pin.collectAsState()
-                    Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal=18.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(vertical=16.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Text("Nexa",fontWeight=FontWeight.Black,fontSize=25.sp)
-                            Text("Drive",fontSize=25.sp,color=scheme.primary)
-                            Spacer(Modifier.weight(1f))
-                            if(ready && (!pin || unlocked)) {
-                                TextButton(onClick={app.openQueue.value=true}){Text("Cola")}
-                                IconButton(onClick={app.refresh()}) { Icon(Icons.Default.Refresh,"Sincronizar") }
-                            }
-                        }
+                    val browsing=stage=="Listo" && ready && (!pin || unlocked)
+                    Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal=if(browsing) 0.dp else 18.dp)) {
+                        if(!browsing) Text("NexaDrive",Modifier.padding(vertical=20.dp),fontWeight=FontWeight.Medium,fontSize=25.sp)
                         diagnostic?.let { Text(it,Modifier.clickable { app.diagnostic.value=null },color=scheme.error) }
                         if(error.isNotBlank()) Text(error,Modifier.fillMaxWidth().clickable{app.td.error.value=""}.padding(8.dp),color=scheme.error)
                         when {
@@ -169,7 +162,7 @@ class Main:FragmentActivity() {
         var tab by remember { mutableIntStateOf(3) }
         val queueRequested by app.openQueue.collectAsState()
         LaunchedEffect(queueRequested) { if(queueRequested) { tab=1;app.openQueue.value=false } }
-        BackHandler(tab==1){tab=0}
+        BackHandler(tab!=3){tab=3;show=false;invite=""}
         var search by remember { mutableStateOf("") }
         var folder by remember { mutableStateOf("") }
         var favorites by remember { mutableStateOf(false) }
@@ -202,15 +195,18 @@ class Main:FragmentActivity() {
             }
         }
         var sort by remember { mutableIntStateOf(0) }
-        val tabs=listOf("Archivos","Transferencias","Ajustes","Fotos","Colecciones")
-        val routes=listOf(3 to Icons.Default.Home,4 to Icons.Default.Favorite,0 to Icons.AutoMirrored.Filled.List,2 to Icons.Default.Settings)
+        val tabs=listOf("Archivos","Transferencias","Ajustes","Fotos","Colecciones","Buscar")
+        val switchTab:(Int)->Unit={ tab=it;show=false;invite="" }
+        val timelineState=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         Column(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Text(tabs[tab],style=MaterialTheme.typography.headlineMedium)
-                if(tab==0 || tab==3) Text(location,maxLines=1,fontSize=13.sp)
+            PhotoHeader(tab,tabs[tab],uploads.size,busy,switchTab,{app.refresh()})
+            val gallery=tab in 3..5
+            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal=if(gallery) 0.dp else 16.dp),
+                verticalArrangement=Arrangement.spacedBy(if(gallery) 0.dp else 10.dp)) {
+                if(tab==0) Text(location,maxLines=1,fontSize=13.sp)
                 when(tab) {
-                    3,4 -> key(tab,location) {
-                        Gallery(app,tab==4,{ callback -> verify(callback) }) { path ->
+                    3,4,5 -> key(tab,location) {
+                        Gallery(app,tab==4,tab==5,timelineState,{callback ->verify(callback)}) { path ->
                             folder=path
                             tab=0
                         }
@@ -353,19 +349,13 @@ class Main:FragmentActivity() {
                         }){Text(if(pin) "Desactivar biometría" else "Activar biometría")}
                         OutlinedButton(onClick={show=!show}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.2.1 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.3.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={logout=true}){Text("Cerrar sesión y borrar datos locales")}
                     }
                 }
             }
-            if(busy && tab!=1) Text(progress,Modifier.clickable{tab=1}.padding(8.dp))
-            NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp,windowInsets=WindowInsets(0,0,0,0)) {
-                routes.forEach { (i,icon) ->
-                    NavigationBarItem(selected=tab==i,onClick={tab=i;show=false;invite=""},
-                        icon={Icon(icon,tabs[i])},label={Text(tabs[i],fontSize=11.sp,maxLines=1)},
-                        colors=NavigationBarItemDefaults.colors(indicatorColor=MaterialTheme.colorScheme.primaryContainer))
-                }
-            }
+            if(busy && tab!=1) Text(progress,Modifier.fillMaxWidth().clickable{app.openQueue.value=true}.padding(8.dp),fontSize=13.sp)
+            PhotoBar(tab,tabs,switchTab)
         }
         editing?.let { entry ->
             AlertDialog(onDismissRequest={editing=null},title={Text("Editar archivo")},text={

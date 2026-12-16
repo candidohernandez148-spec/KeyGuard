@@ -90,7 +90,7 @@ class Telegram(private val ctx:Context,private val store:Secure,private val scop
                 "use_file_database" to true,"use_chat_info_database" to true,"use_message_database" to true,
                 "api_id" to cfg.getInt("id"),"api_hash" to cfg.getString("hash"),
                 "system_language_code" to "es","device_model" to android.os.Build.MODEL,
-                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.2.1"))
+                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.3.0"))
             "authorizationStateWaitPhoneNumber" -> stage.value="Teléfono"
             "authorizationStateWaitCode" -> stage.value="Código"
             "authorizationStateWaitPassword" -> stage.value="Contraseña 2FA"
