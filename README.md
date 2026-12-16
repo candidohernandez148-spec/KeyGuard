@@ -1,10 +1,10 @@
-# NexaDrive 0.7.1
+# NexaDrive 0.7.2
 
 Galería y archivos cifrados para Android ARM64 desde Android 8. La app utiliza la API de Telegram mediante TDLib oficial. Es independiente de Telegram. El mecanismo de almacenamiento usa documentos de Mensajes guardados o de un canal privado propio, sin servidor intermediario.
 
 ## Instalación y traslado desde las versiones de prueba
 
-Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.7.1 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
+Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.7.2 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
 
 1. Obtén las credenciales de aplicación en https://my.telegram.org/apps y configura el API ID y el hash en el teléfono. Nunca publiques claves, invitaciones ni códigos.
 2. Inicia sesión con una cuenta de Telegram existente. Copia la clave de la bóveda a un lugar seguro fuera del dispositivo. Si no existe un vínculo y ya tienes una clave, usa «Recuperar archivos».
@@ -134,3 +134,9 @@ El documento se cifra con una clave derivada del API Hash personal, el API ID y 
 En otro teléfono configura el mismo API ID y API Hash e inicia sesión en la misma cuenta. Sin vínculo local, la aplicación busca la copia compatible en Mensajes guardados. Si falta o la búsqueda falla, vuelve a intentarlo o introduce tu clave original y selecciona tus canales. No crees otra bóveda para recuperar una existente.
 
 Al iniciar sesión la aplicación abre el índice local y revisa en segundo plano los manifiestos de Mensajes guardados y de cada canal vinculado. Los índices permanecen separados por destino. No descarga todos los originales ni purga la papelera durante este proceso. Para repetir la revisión usa Ajustes → Recuperar todos los índices. Solo se recuperan mensajes accesibles que sigan en Telegram.
+
+## Inicio con Telegram en 0.7.2
+
+Tras configurar la API personal, introduce tu teléfono. Para México puedes escribir los diez dígitos nacionales. Para otros países incluye + y el prefijo internacional. Comprueba el número y solicita el código una sola vez.
+
+NexaDrive presenta el método de entrega que comunica TDLib. Si indica Telegram, abre el chat de servicio en una sesión ya iniciada. Telegram elige si ofrece un segundo método y cuánto debes esperar. El reenvío es manual. Las verificaciones por correo y contraseña en dos pasos se muestran si se solicitan. No se leen SMS ni se guardan los códigos o contraseñas en las preferencias de NexaDrive. La clave de recuperación de archivos es independiente del código temporal de acceso.

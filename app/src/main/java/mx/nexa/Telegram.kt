@@ -14,6 +14,8 @@ class MessageMissing:IllegalStateException("Falta un mensaje en Telegram")
 open class Telegram(private val ctx:Context,private val store:Secure,private val scope:CoroutineScope) {
     val connection=MutableStateFlow("")
     val stage=MutableStateFlow("Configurar API")
+    val delivery=MutableStateFlow(Delivery())
+    val authBusy=MutableStateFlow(false)
     val error=MutableStateFlow("")
     private val seq=AtomicLong()
     private val replies=ConcurrentHashMap<Long,CompletableDeferred<JSONObject>>()
@@ -60,7 +62,7 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
                 when(row.optString("@type")) {
                     "updateConnectionState" -> connection.value=row.optJSONObject("state")?.optString("@type").orEmpty()
                     "updateAuthorizationState" -> {
-                        val state=row.getJSONObject("authorization_state").getString("@type")
+                        val state=row.getJSONObject("authorization_state")
                         scope.launch { runCatching { auth(state) }.onFailure { error.value=it.message ?: "Error de sesión" } }
                     }
                     "updateMessageSendSucceeded","updateMessageSendFailed" -> {
@@ -109,7 +111,15 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
             return result
         } finally { replies.remove(n) }
     }
-    private suspend fun auth(s:String) {
+    private suspend fun auth(state:JSONObject) {
+        val s=state.getString("@type")
+        val now=android.os.SystemClock.elapsedRealtime()
+        delivery.value=when(s) {
+            "authorizationStateWaitCode"->Delivery.parse(state.getJSONObject("code_info"),false,now)
+            "authorizationStateWaitEmailCode"->Delivery.parse(state.getJSONObject("code_info"),true,now)
+            "authorizationStateWaitPassword"->Delivery(hint=state.optString("password_hint").take(120))
+            else->Delivery()
+        }
         when(s) {
             "authorizationStateWaitTdlibParameters" -> call(obj("setTdlibParameters",
                 "database_directory" to File(ctx.noBackupFilesDir,"td").path,
@@ -118,7 +128,7 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
                 "use_file_database" to true,"use_chat_info_database" to true,"use_message_database" to true,
                 "api_id" to cfg.getInt("id"),"api_hash" to cfg.getString("hash"),
                 "system_language_code" to "es","device_model" to android.os.Build.MODEL,
-                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.7.1"))
+                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.7.2"))
             "authorizationStateWaitPhoneNumber" -> stage.value="Teléfono"
             "authorizationStateWaitCode" -> stage.value="Código"
             "authorizationStateWaitPassword" -> stage.value="Contraseña 2FA"
@@ -167,9 +177,41 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
         check(owner==current)
         location.value=verified.name
     }
-    suspend fun login(value:String) {
+    suspend fun submit(expected:String,value:String,phone:Boolean=false) {
+        if(!authBusy.compareAndSet(false,true)) return
+        try {
+            if(stage.value!=expected) return
+            if(phone) {
+                require(Delivery.phone(value)==value)
+                call(obj("setAuthenticationPhoneNumber","phone_number" to value))
+                return
+            }
+            login(value)
+        } catch(e:TelegramFailure) {
+            val text=e.message.orEmpty()
+            throw IllegalStateException(when {
+                e.code==429 -> "Telegram pidió esperar antes de volver a intentarlo."
+                "PHONE_NUMBER_INVALID" in text -> "Verifica el número y el prefijo internacional."
+                "PHONE_NUMBER_BANNED" in text -> "Telegram ha bloqueado este número."
+                "PHONE_CODE_EXPIRED" in text -> "Este código caducó. Solicita uno nuevo."
+                "PASSWORD_HASH_INVALID" in text -> "La contraseña de Telegram es incorrecta."
+                "CODE_INVALID" in text || "CODE_EMPTY" in text -> "El código no es válido. Revisa el último que recibiste."
+                else -> "Telegram no completó el acceso (${e.code}). Revisa tus datos."
+            })
+        } finally { authBusy.value=false }
+    }
+    suspend fun resend(expected:Delivery) {
+        if(!authBusy.compareAndSet(false,true)) return
+        try {
+            if(stage.value !in setOf("Código","Código de correo") || delivery.value!=expected ||
+                !expected.allowed(android.os.SystemClock.elapsedRealtime())) return
+            val waiting=expected.copy(deadline=android.os.SystemClock.elapsedRealtime()+30000L)
+            delivery.value=waiting
+            call(obj("resendAuthenticationCode","reason" to obj("resendCodeReasonUserRequest")))
+        } finally { authBusy.value=false }
+    }
+    private suspend fun login(value:String) {
         val q=when(stage.value) {
-            "Teléfono" -> obj("setAuthenticationPhoneNumber","phone_number" to value.trim())
             "Código" -> obj("checkAuthenticationCode","code" to value.trim())
             "Contraseña 2FA" -> obj("checkAuthenticationPassword","password" to value)
             "Correo" -> obj("setAuthenticationEmailAddress","email_address" to value.trim())

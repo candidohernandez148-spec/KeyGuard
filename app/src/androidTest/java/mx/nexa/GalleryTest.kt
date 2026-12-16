@@ -14,8 +14,38 @@ import org.junit.*
 
 class GalleryTest {
     @get:Rule val screen=createAndroidComposeRule<ComponentActivity>()
-    @Test fun migrateAndReadEncryptedIndex() {
+    @Test fun accessAndEncryptedIndex() {
         val app=screen.activity.application as Drive
+        val sent=Delivery.parse(json("type" to obj("authenticationCodeTypeTelegramMessage","length" to 5),
+            "phone_number" to "+525500000000","next_type" to obj("authenticationCodeTypeSms"),"timeout" to 30),false,1000L)
+        Assert.assertEquals("TelegramMessage",sent.method)
+        Assert.assertEquals(5,sent.length)
+        Assert.assertEquals("••• 0000",sent.destination)
+        Assert.assertFalse(sent.allowed(30999))
+        Assert.assertTrue(sent.allowed(31000))
+        Assert.assertEquals("Solicitar SMS",sent.nextLabel)
+        val sms=Delivery.parse(json("type" to obj("authenticationCodeTypeSms")),false,1000)
+        Assert.assertFalse(sms.allowed(Long.MAX_VALUE))
+        Assert.assertFalse(Delivery.parse(json("type" to obj("authenticationCodeTypeSmsPhrase")),false,0).numeric)
+        Assert.assertEquals("+525500000000",Delivery.phone("55 0000 0000"))
+        Assert.assertNull(Delivery.phone("+52 123"))
+        Assert.assertEquals("+34911234567",Delivery.phone("+34 911 234 567"))
+        val authStage=mutableStateOf("Teléfono")
+        screen.setContent { MaterialTheme { AccessScreen(app,authStage.value) } }
+        screen.onNode(hasSetTextAction()).performTextInput("5500000000")
+        screen.onNodeWithText("Continuar").performClick()
+        screen.onNodeWithText("+525500000000").assertExists()
+        screen.onNodeWithText("Editar").performClick()
+        screen.runOnIdle {
+            app.td.delivery.value=sent.copy(deadline=android.os.SystemClock.elapsedRealtime()+60000L)
+            authStage.value="Código"
+        }
+        screen.onNodeWithText("Revisa Telegram").assertExists()
+        screen.onNodeWithText("Solicitar SMS",substring=true).assertIsNotEnabled()
+        screen.onNodeWithText("Verificar").assertIsNotEnabled()
+        screen.runOnIdle { app.td.delivery.value=sms }
+        screen.onNodeWithText("Revisa los mensajes SMS",substring=true).assertExists()
+        screen.onNodeWithText("Abrir Telegram").assertDoesNotExist()
         val key=randomKey()
         val index=app.vault.database
         val meta=json("uid" to "unit","name" to "foto secreta.jpg","folder" to "fotos","size" to 45L,

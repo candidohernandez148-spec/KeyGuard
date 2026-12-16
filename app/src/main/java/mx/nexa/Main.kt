@@ -127,21 +127,23 @@ class Main:FragmentActivity() {
             visualTransformation=if(secret) PasswordVisualTransformation() else VisualTransformation.None)
     }
     @Composable private fun Login(stage:String) {
+        if(stage in setOf("Teléfono","Código","Correo","Código de correo","Contraseña 2FA")) {
+            AccessScreen(app,stage)
+            return
+        }
         var value by remember { mutableStateOf("") }
         var hash by remember { mutableStateOf("") }
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
             Spacer(Modifier.height(22.dp))
             Text(stage,style=MaterialTheme.typography.headlineMedium)
             if(stage=="Conectando" || stage=="Cerrando") LinearProgressIndicator()
-            else if(stage!="Autorización no compatible") {
-                if(stage=="Configurar API") {
+            else if(stage=="Configurar API") {
                     Text("Cliente independiente que usa la API de Telegram. Los archivos cifrados se guardan en Mensajes guardados.")
                     TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://my.telegram.org/apps")))}) { Text("Obtener credenciales en Telegram ↗") }
                     Field("API ID",value){value=it}
                     Field("API Hash",hash,true){hash=it}
-                } else Field(if(stage=="Teléfono") "Número con prefijo internacional" else stage,value,stage.contains("2FA")||stage.startsWith("Código")){value=it}
-                Button(modifier=Modifier.fillMaxWidth(),enabled=value.isNotBlank(),onClick={
-                    if(stage=="Configurar API") app.configure(value,hash) else app.act{app.td.login(value)}
+                Button(modifier=Modifier.fillMaxWidth(),enabled=value.isNotBlank() && hash.isNotBlank(),onClick={
+                    app.configure(value,hash)
                 }) { Text("Continuar") }
             }
             if(stage!="Configurar API" && stage!="Cerrando") TextButton(onClick={app.signOut()}){Text("Cambiar credenciales")}
@@ -594,7 +596,7 @@ class Main:FragmentActivity() {
                         OutlinedButton(enabled=!busy,onClick={app.refreshLibrary()}) {Text("Recuperar todos los índices")}
                         OutlinedButton(onClick={if(show) show=false else verify {show=true}}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.7.1 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.7.2 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión")}
                     }
                 }
