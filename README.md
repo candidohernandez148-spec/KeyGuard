@@ -88,7 +88,9 @@ La eliminación se limita a Telegram. Desde cinco elementos se debe escribir la 
 
 ## Distribución
 
-El flujo Android permite crear un borrador de GitHub Releases al ejecutarlo manualmente en develop con la variable del repositorio NEXA_DISTRIBUTION igual a enabled. Configura la protección del entorno distribution y sus secretos NEXA_P12_BASE64 y NEXA_PASSWORD únicamente en GitHub si decides usarlo. El paso de firma comprueba el certificado de distribución y depende de las pruebas de instalación. Revisa el borrador antes de publicarlo. El instalador de la app espera una versión estable pública vX.Y.Z con NexaDrive-arm64.apk y NexaDrive-arm64.apk.sha256. Valida SHA-256, paquete, versión y certificado antes de abrir el instalador de Android.
+La rama principal es `main`. Cada envío ejecuta la verificación de Kotlin y Rust, el empaquetado ARM64 y las pruebas de instalación y galería. Con la variable de repositorio `NEXA_DISTRIBUTION` en `enabled`, el flujo Android solicita la firma en el entorno protegido `distribution` después de las pruebas. Las credenciales `NEXA_P12_BASE64` y `NEXA_PASSWORD` se configuran solo en GitHub. El flujo verifica el certificado y guarda el APK y su suma SHA-256 en el artefacto con sufijo `-A34-firmado`.
+
+Una ejecución manual de Android en `main` con distribución habilitada también prepara un borrador de GitHub Releases. Revisa el borrador antes de publicarlo. El instalador de la app espera una versión estable pública vX.Y.Z con NexaDrive-arm64.apk y NexaDrive-arm64.apk.sha256. Valida SHA-256, paquete, versión y certificado antes de abrir el instalador de Android.
 
 ## Guía de la versión 0.6.0
 
