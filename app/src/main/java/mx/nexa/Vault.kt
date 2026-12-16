@@ -111,7 +111,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         currentCoroutineContext().ensureActive()
         paused.first { !it }
     }
-    suspend fun sync(force:Boolean=false,auto:Boolean=false) {
+    suspend fun sync(force:Boolean=false,auto:Boolean=false):Boolean {
         td.verifyDestination()
         val chat=td.owner
         val watermark=store.read("watermark-$chat")?.toLongOrNull() ?: 0L
@@ -161,6 +161,8 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
             try { td.message(id); false } catch(_:MessageMissing) { true }
         }
         check(chat==td.owner)
+        val unresolved=full && known.keys.any { it !in recovered && it in merged }
+        val ok=skipped==0 && !unresolved && (complete || (known.isEmpty() && recovered.isEmpty()))
         if(skipped>0) td.error.value="$skipped índices sin abrir. Verifica la clave. Se conservó el índice anterior."
         else if(full && known.keys.any { it !in recovered && it in merged })
             td.error.value="Historial incompleto. Se conservaron los archivos locales sin confirmar."
@@ -177,12 +179,13 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
                 store.put("full-$chat",now.toString())
                 store.remove("rebuild-${td.saved}-$chat")
             }
-            if(!full || auto) return
+            if(!full || auto) return ok
             for(item in recovered.values.filter { GalleryRules.expired(it.trashed,now,it.trashDays) }) {
                 checkpoint()
                 delete(item)
             }
         }
+        return ok
     }
     internal suspend fun push(bytes:ByteArray,tag:String,replace:Long?=null):Long {
         val file=File.createTempFile("nx-", ".bin",ctx.cacheDir)

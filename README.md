@@ -1,13 +1,13 @@
-# NexaDrive 0.7.0
+# NexaDrive 0.7.1
 
 Galería y archivos cifrados para Android ARM64 desde Android 8. La app utiliza la API de Telegram mediante TDLib oficial. Es independiente de Telegram. El mecanismo de almacenamiento usa documentos de Mensajes guardados o de un canal privado propio, sin servidor intermediario.
 
 ## Instalación y traslado desde las versiones de prueba
 
-Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.7.0 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
+Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.7.1 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
 
 1. Obtén las credenciales de aplicación en https://my.telegram.org/apps y configura el API ID y el hash en el teléfono. Nunca publiques claves, invitaciones ni códigos.
-2. Inicia sesión con una cuenta de Telegram existente. Copia la clave de la bóveda a un lugar seguro fuera del dispositivo. Si ya la tienes, selecciona «Tengo una clave».
+2. Inicia sesión con una cuenta de Telegram existente. Copia la clave de la bóveda a un lugar seguro fuera del dispositivo. Si no existe un vínculo y ya tienes una clave, usa «Recuperar archivos».
 3. Para volver a usar un canal privado, abre Ajustes y pega la invitación en Por enlace. Confirma su título y toca el botón de sincronización. Se comprueban propiedad, privacidad, grupo vinculado y borrado automático. La aplicación no se une a canales ni envía solicitudes.
 4. Verifica con un archivo prescindible la carga, descarga y restauración desde otra instalación. Los documentos ordinarios de Telegram no aparecen automáticamente en el índice cifrado.
 
@@ -122,3 +122,15 @@ Toca un archivo en Nube para ver sus acciones. Elegir original y reparar la nube
 - Escanear a PDF abre la cámara y guarda una página en escala de grises con contraste ajustado en Rust. No se reconoce el texto. Elige el destino del PDF con el selector de Android.
 - Apariencia permite cambiar el tema y el color. Los accesos del icono abren colecciones, búsqueda, transferencias y nube. Android decide la frecuencia de pantalla y la disponibilidad de la microSD.
 - Historial y canales muestra tamaños registrados al actualizar el índice, sin consultar otros canales. Las notificaciones de transferencia requieren activación y permiso. Pausar actúa entre bloques. Los reintentos de cola tienen espera progresiva y se respeta la espera indicada por Telegram en la sesión.
+
+## Recuperación al iniciar sesión en 0.7.1
+
+Actualiza sobre tu instalación existente. Al autenticarte por primera vez con esta versión se conserva tu clave anterior y se vincula al ID de la cuenta verificada por TDLib. El vínculo local se guarda cifrado con Android Keystore. Al cerrar sesión se conservan la clave y los destinos vinculados, salvo que marques «Olvidar vínculo en este teléfono». El cierre de sesión elimina las credenciales de API y el índice local. La reinstalación o el borrado de datos puede hacer perder el vínculo local.
+
+Para utilizar otro teléfono, abre Ajustes → Recuperación con Telegram → Vincular con Telegram en el dispositivo que ya abre tus archivos. Confirma con la credencial del dispositivo. Comprueba el aviso de verificación antes de cerrar sesión. La opción envía un documento NexaDriveRecoveryV1 a Mensajes guardados con la clave de la bóveda y los identificadores de los destinos. Repite la operación al agregar o cambiar canales. Cada vinculación crea un mensaje nuevo. Para retirar las copias remotas elimina esos documentos desde Telegram después de guardar la clave independiente.
+
+El documento se cifra con una clave derivada del API Hash personal, el API ID y la cuenta. Telegram conoce las credenciales de API. Esto reduce la independencia del cifrado respecto al proveedor. Si compartes las credenciales de API, utiliza únicamente la opción local. Guarda la clave original por separado. El número de teléfono por sí solo no permite descifrar los datos.
+
+En otro teléfono configura el mismo API ID y API Hash e inicia sesión en la misma cuenta. Sin vínculo local, la aplicación busca la copia compatible en Mensajes guardados. Si falta o la búsqueda falla, vuelve a intentarlo o introduce tu clave original y selecciona tus canales. No crees otra bóveda para recuperar una existente.
+
+Al iniciar sesión la aplicación abre el índice local y revisa en segundo plano los manifiestos de Mensajes guardados y de cada canal vinculado. Los índices permanecen separados por destino. No descarga todos los originales ni purga la papelera durante este proceso. Para repetir la revisión usa Ajustes → Recuperar todos los índices. Solo se recuperan mensajes accesibles que sigan en Telegram.

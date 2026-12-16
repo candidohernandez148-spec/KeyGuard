@@ -48,7 +48,9 @@ class TransferIntegrationTest {
                         repeat(ids.length()) { files.remove(ids.getLong(it)) }
                         obj("ok")
                     }
-                    "getChatHistory" -> json("messages" to org.json.JSONArray(files.toSortedMap(reverseOrder()).values.toList()))
+                    "getChat" -> json("id" to q.getLong("chat_id"),"message_auto_delete_time" to 0)
+                    "searchChatMessages" -> json("messages" to org.json.JSONArray(files.values.map { it.put("chat_id",saved).put("sender_id",obj("messageSenderUser","user_id" to saved)) }))
+                    "getChatHistory" -> json("messages" to org.json.JSONArray(files.toSortedMap(reverseOrder()).filterKeys { q.optLong("from_message_id")==0L || it<q.optLong("from_message_id") }.values.toList()))
                     "getMessage" -> files[q.getLong("message_id")] ?: throw MessageMissing()
                     "downloadFile" -> {
                         val id=q.getLong("file_id")
@@ -71,6 +73,38 @@ class TransferIntegrationTest {
                     repeat(128){ out.write(ByteArray(65536){it.toByte()}) }
                     out.write(byteArrayOf(10,20,30))
                 }
+                gateway.stage.value="Listo"
+                val id=gateway.saved
+                val link=AccountLink(secrets,gateway)
+                val originalKey=requireNotNull(secrets.read("key"))
+                val config=json("id" to 123,"hash" to "0123456789abcdef0123456789abcdef").toString()
+                secrets.put("config",config)
+                link.activate(id,originalKey)
+                link.remember(id)
+                link.publish(isolated,id)
+                val encrypted=link.seal(id)
+                val damaged=encrypted.clone()
+                damaged[damaged.lastIndex]=(damaged.last().toInt() xor 1).toByte()
+                Assert.assertTrue(runCatching { link.unseal(id,damaged) }.isFailure)
+                secrets.clearSession()
+                Assert.assertNull(secrets.read("key"))
+                Assert.assertEquals(originalKey,link.local(id)?.getString("key"))
+                gateway.saved=id+1
+                gateway.owner=id+1
+                secrets.put("config",config)
+                Assert.assertNull(link.local(id+1))
+                Assert.assertTrue(runCatching {link.unseal(id+1,encrypted)}.isFailure)
+                gateway.saved=id
+                gateway.owner=id
+                link.forget(id)
+                Assert.assertNull(link.local(id))
+                secrets.put("config",config.replace("abcdef","fedcba"))
+                Assert.assertTrue(runCatching {link.find(id)}.isFailure)
+                secrets.put("config",config)
+                link.apply(requireNotNull(link.find(id)),id)
+                Assert.assertEquals(originalKey,secrets.read("key"))
+                files.clear()
+                secrets.put("limit-cache","0")
                 val original=Uri.fromFile(input)
                 vault.upload(original,"test")
                 val item=vault.entries.value.single()
@@ -113,6 +147,10 @@ class TransferIntegrationTest {
                 Assert.assertNull(secrets.read(mark))
                 Assert.assertEquals(1,reads.getValue(first))
                 vault.star(item)
+                vault.save(emptyList())
+                Assert.assertTrue(vault.sync(force=true,auto=true))
+                Assert.assertEquals(item.uid,vault.entries.value.single().uid)
+                Assert.assertTrue(item.uid in vault.stars.value)
                 vault.snapshot()
                 val saved=files.keys.filter { it>item.id }
                 vault.save(emptyList())

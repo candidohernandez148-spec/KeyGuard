@@ -37,6 +37,10 @@ class Drive:Application(),coil.ImageLoaderFactory {
     lateinit var vault:Vault
     lateinit var uploads:Queue
     val openQueue=MutableStateFlow(false)
+    val linking=MutableStateFlow(false)
+    val loginStatus=MutableStateFlow("")
+    private val accounts by lazy { AccountLink(secrets,td) }
+    private var loginJob:Job?=null
     val ready=MutableStateFlow(false)
     val pin=MutableStateFlow(false)
     var job:Job?=null
@@ -57,9 +61,16 @@ class Drive:Application(),coil.ImageLoaderFactory {
                 ready.value=false
                 if(it=="Listo") {
                     destinations.value=emptyList()
-                    if(secrets.read("key")!=null) open()
+                    recoverAccount()
+                } else {
+                    loginJob?.cancel()
+                    if(it=="Configurar API") {
+                        vault.entries.value=emptyList()
+                        vault.stars.value=emptySet()
+                        vault.report.value=""
+                        loginStatus.value=""
+                    }
                 }
-                if(it=="Configurar API") vault.entries.value=emptyList()
             }
         }
         act {
@@ -86,18 +97,89 @@ class Drive:Application(),coil.ImageLoaderFactory {
         secrets.put("config",cfg.toString())
         td.start(cfg)
     }
-    fun key(value:String)=act {
-        require(runCatching { value.trim().bytes().size==32 }.getOrDefault(false)) { "Clave de recuperación inválida" }
-        secrets.put("key",value.trim())
-        open()
-        refresh()
-    }
-    private fun open() {
-        vault.local()
-        ready.value=true
-        if(secrets.read("rebuild-${td.saved}-${td.owner}")=="yes") {
-            act { vault.runTask("Reconstruir índice"){ vault.sync(force=true,auto=true) } }
+    fun recoverAccount() {
+        if(!linking.compareAndSet(false,true)) return
+        val account=td.saved
+        loginJob=act {
+            try {
+                loginStatus.value="Buscando tu bóveda…"
+                val active=secrets.read("key")
+                val binding=secrets.read("key-account")
+                if(active!=null && (binding==null || binding==account.toString())) {
+                    // First run after upgrading a previously authenticated installation.
+                    accounts.activate(account,active)
+                    accounts.remember(account)
+                } else {
+                    val data=accounts.local(account) ?: withTimeout(45000) { accounts.find(account) }
+                    if(data==null) {
+                        loginStatus.value="No se encontró una clave vinculada. Si ya tienes archivos, usa tu clave original."
+                        return@act
+                    }
+                    accounts.apply(data,account)
+                }
+                open(account)
+            } finally { linking.value=false }
         }
+    }
+    fun key(value:String) {
+        if(!linking.compareAndSet(false,true)) return
+        val account=td.saved
+        loginJob=act {
+            try {
+                require(runCatching { value.trim().bytes().size==32 }.getOrDefault(false)) { "Clave de recuperación inválida" }
+                val known=accounts.local(account)
+                check(known==null || known.getString("key")==value.trim()) { "Ya existe una clave vinculada a esta cuenta." }
+                accounts.activate(account,value.trim())
+                accounts.remember(account)
+                open(account)
+            } finally {linking.value=false}
+        }
+    }
+    private suspend fun open(account:Long) {
+        check(td.stage.value=="Listo" && td.saved==account && account>0)
+        vault.local()
+        check(td.stage.value=="Listo" && td.saved==account)
+        ready.value=true
+        linking.value=false
+        refreshLibrary()
+    }
+    fun refreshLibrary()=task("Recuperando biblioteca") {
+        val user=td.saved
+        val active=td.owner
+        val channelList=JSONObject(store.read("channels-$user") ?: "{}")
+        val chats=(listOf(active,user)+channelList.keys().asSequence().mapNotNull { it.toLongOrNull() }.filter { it<0 }.toList()).distinct()
+        var errors=0
+        var total=0
+        try {
+            for((i,chat) in chats.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                check(td.stage.value=="Listo" && user==td.saved && active==td.owner)
+                loginStatus.value="Recuperando índices · ${i+1} de ${chats.size}"
+                try {
+                    if(chat==active) {
+                        if(!sync(force=true,auto=true)) errors++
+                        total+=entries.value.size
+                    } else td.route(chat) { route ->
+                        val other=Vault(ctx,route,store,database)
+                        other.local()
+                        if(!other.sync(force=true,auto=true)) errors++
+                        total+=other.entries.value.size
+                    }
+                } catch(e:Exception) {
+                    if(e is CancellationException && e !is TimeoutCancellationException) throw e
+                    errors++
+                    if(e is TelegramFailure && e.code==429) { errors+=chats.size-i-1;break }
+                }
+            }
+            report.value="Índices · $total archivos en ${chats.size} destinos"+if(errors>0) " · $errors pendientes" else ""
+            if(errors>0) td.error.value="Recuperación parcial. Revisa la conexión y pulsa Recuperar todos los índices."
+        } finally { loginStatus.value="" }
+    }
+    fun publishLink()=task("Vincular cuenta") {
+        val account=td.saved
+        accounts.remember(account)
+        accounts.publish(ctx,account)
+        report.value="Vinculación cifrada comprobada en Mensajes guardados."
     }
     fun task(label:String,block:suspend Vault.()->Unit) {
         if(job?.isActive==true || vault.busy.value) return
@@ -143,8 +225,9 @@ class Drive:Application(),coil.ImageLoaderFactory {
             td.owner=verified.id
             td.location.value=verified.name
             applyLocal(cache)
+            accounts.remember(td.saved)
             destinations.value=emptyList()
-            notice.value="Destino listo. Pulsa Nube para subir o Sincronizar para recuperar."
+            notice.value="Destino listo. Actualiza la vinculación para incluir este cambio en otros dispositivos."
         } finally { exits.clear() }
     }
     fun refresh()=task("Sincronizar"){ sync() }
@@ -157,7 +240,10 @@ class Drive:Application(),coil.ImageLoaderFactory {
         WorkManager.getInstance(this).cancelAllWorkByTag("uploads")
         vault.paused.value=false
     }
-    fun signOut()=act {
+    fun signOut(forget:Boolean=false)=act {
+        loginJob?.cancelAndJoin()
+        linking.value=false
+        if(forget && td.saved>0) accounts.forget(td.saved)
         search?.cancelAndJoin()
         notice.value=""
         stop()

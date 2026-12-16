@@ -148,19 +148,27 @@ class Main:FragmentActivity() {
         }
     }
     @Composable private fun Recovery() {
-        var restore by remember { mutableStateOf(false) }
+        val loading by app.linking.collectAsState()
+        val status by app.loginStatus.collectAsState()
+        var create by remember { mutableStateOf(false) }
         var input by remember { mutableStateOf("") }
-        val code=remember {randomKey().b64()}
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             Text("Tu bóveda",style=MaterialTheme.typography.headlineMedium)
-            if(restore) {
-                Field("Clave de recuperación",input,true){input=it}
-            } else {
-                Text("Guarda esta clave fuera del teléfono. Si la pierdes, Telegram no podrá recuperar tus archivos.")
+            Text(status)
+            if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else if(create) {
+                val code=remember {randomKey().b64()}
+                Text("Solo para una biblioteca nueva. Esta clave no abre archivos anteriores. Guárdala fuera del teléfono.")
                 SelectionContainer { Text(code,fontWeight=FontWeight.Bold) }
+                Button(onClick={app.key(code)}) { Text("Guardé la clave · Crear bóveda nueva") }
+                TextButton(onClick={create=false}) { Text("Volver") }
+            } else {
+                Field("Clave de recuperación original",input,true){input=it}
+                Button(enabled=input.isNotBlank(),onClick={app.key(input)}) { Text("Recuperar archivos") }
+                OutlinedButton(onClick={app.recoverAccount()}) { Text("Volver a buscar en Telegram") }
+                TextButton(onClick={create=true}){Text("Es mi primera bóveda")}
+                TextButton(onClick={app.signOut()}){Text("Cambiar de cuenta o API")}
             }
-            Button(onClick={app.key(if(restore) input else code)}) {Text(if(restore) "Recuperar archivos" else "Ya guardé mi clave")}
-            TextButton(onClick={restore=!restore}){Text(if(restore) "Crear una bóveda" else "Tengo una clave")}
         }
     }
     @OptIn(ExperimentalMaterial3Api::class)
@@ -244,6 +252,14 @@ class Main:FragmentActivity() {
         var favorites by remember { mutableStateOf(false) }
         var selected by remember { mutableStateOf<Entry?>(null) }
         var pending by remember { mutableStateOf<Entry?>(null) }
+        var confirmLink by remember { mutableStateOf(false) }
+        var forget by remember { mutableStateOf(false) }
+        val linkProgress by app.loginStatus.collectAsState()
+        if(confirmLink) AlertDialog(onDismissRequest={confirmLink=false},
+            title={Text("Vincular con Telegram")},
+            text={Text("Se enviará una copia cifrada de tu clave y lista de destinos a Mensajes guardados. Para abrirla en otro dispositivo necesitas la misma cuenta, API ID y API Hash personales. Telegram conoce esas credenciales. Quien acceda a tus mensajes y al API Hash también podría abrirla. Si compartes la API, conserva solo el vínculo local. Guarda además tu clave original.")},
+            confirmButton={TextButton(onClick={confirmLink=false;verify {app.publishLink()} }){Text("Vincular y comprobar")}},
+            dismissButton={TextButton(onClick={confirmLink=false}){Text("Cancelar")}})
         var logout by remember { mutableStateOf(false) }
         var show by remember { mutableStateOf(false) }
         BackHandler(tab!=3){tab=3;show=false;invite=""}
@@ -329,6 +345,7 @@ class Main:FragmentActivity() {
         val switchTab:(Int)->Unit={ tab=it;show=false;invite="" }
         val timelineState=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         Column(Modifier.fillMaxSize()) {
+            if(linkProgress.isNotBlank()) Text(linkProgress,Modifier.fillMaxWidth().padding(horizontal=16.dp),fontSize=13.sp)
             PhotoHeader(tab,tabs[tab],uploads.size,busy,switchTab,{app.refresh()})
             val gallery=tab in 3..5
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal=if(gallery) 0.dp else 16.dp),
@@ -569,10 +586,16 @@ class Main:FragmentActivity() {
                                 app.secrets.put("bio",if(pin) "no" else "yes")
                             }
                         }){Text(if(pin) "Desactivar bloqueo" else "Activar bloqueo con huella o clave del teléfono")}
-                        OutlinedButton(onClick={show=!show}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
+                        Text("Recuperación con Telegram",fontWeight=FontWeight.Bold)
+                        Text("Cuenta vinculada en este teléfono. Actualiza la copia para otros dispositivos si cambias de canal.",fontSize=13.sp)
+                        val verifiedLink=remember(busy,location) { app.secrets.read("link-verified-${app.td.saved}")?.toLongOrNull() }
+                        if(verifiedLink!=null) Text("Última comprobación · "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(verifiedLink)),fontSize=12.sp)
+                        Button(enabled=!busy,onClick={confirmLink=true}){Text(if(verifiedLink==null) "Vincular con Telegram" else "Actualizar vinculación")}
+                        OutlinedButton(enabled=!busy,onClick={app.refreshLibrary()}) {Text("Recuperar todos los índices")}
+                        OutlinedButton(onClick={if(show) show=false else verify {show=true}}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.7.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
-                        TextButton(enabled=!busy,onClick={logout=true}){Text("Cerrar sesión y borrar datos locales")}
+                        Text("NexaDrive 0.7.1 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión")}
                     }
                 }
             }
@@ -607,9 +630,15 @@ class Main:FragmentActivity() {
         }
         if(logout || pending!=null) AlertDialog(onDismissRequest={logout=false;pending=null},
             title={Text(if(logout) "¿Guardaste tu clave?" else if(bin) "¿Eliminar definitivamente?" else "¿Eliminar de la nube?")},
-            text={Text(if(logout) "Se borrarán tus credenciales, sesión e índice local. Necesitarás tu clave para restaurar." else if(bin) "Se eliminará ${pending?.name} y sus bloques del destino. Es irreversible." else "Se moverá ${pending?.name} a la papelera de NexaDrive durante ${app.vault.retentionDays()} días. El teléfono se conserva sin cambios. Comprueba que tienes una copia local antes de continuar.")},
+            text={if(logout) Column {
+                Text("Se borrarán la sesión, las credenciales de API y el índice local. Se conservará el vínculo cifrado con esta cuenta en este teléfono, salvo que elijas olvidarlo. Las copias de Telegram se conservan.")
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Checkbox(checked=forget,onCheckedChange={forget=it})
+                    Text("Olvidar vínculo en este teléfono")
+                }
+            } else Text(if(bin) "Se eliminará ${pending?.name} y sus bloques del destino. Es irreversible." else "Se moverá ${pending?.name} a la papelera de NexaDrive durante ${app.vault.retentionDays()} días. El teléfono se conserva sin cambios. Comprueba que tienes una copia local antes de continuar.")},
             confirmButton={TextButton(onClick={
-                if(logout) app.signOut() else pending?.let { entry ->
+                if(logout) app.signOut(forget) else pending?.let { entry ->
                     if(entry.trashed>0) app.task("Borrar"){ delete(entry) }
                     else app.task(CloudRemoval.action){edit(entry,trash=System.currentTimeMillis())}
                 }

@@ -20,7 +20,7 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
     private var sent=ConcurrentHashMap<Pair<Long,Long>,CompletableDeferred<Long>>()
     @Volatile private var routing=0L
     suspend fun route(chat:Long,action:suspend (Telegram)->Unit) {
-        require(chat<0 && routing==0L && saved!=0L)
+        require((chat<0 || chat==saved) && routing==0L && saved!=0L)
         val account=saved
         val target=object:Telegram(ctx,store,scope) {
             override suspend fun call(q:JSONObject):JSONObject {
@@ -66,7 +66,7 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
                     "updateMessageSendSucceeded","updateMessageSendFailed" -> {
                         val msg=row.getJSONObject("message")
                         val id=msg.getLong("chat_id") to row.getLong("old_message_id")
-                        if(id.first!=owner && id.first!=routing) continue
+                        if(id.first!=owner && id.first!=routing && id.first!=saved) continue
                         val d=sent.computeIfAbsent(id){CompletableDeferred()}
                         if(row.has("error")) d.completeExceptionally(IllegalStateException("Telegram rechazó el envío"))
                         else d.complete(msg.getLong("id"))
@@ -118,7 +118,7 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
                 "use_file_database" to true,"use_chat_info_database" to true,"use_message_database" to true,
                 "api_id" to cfg.getInt("id"),"api_hash" to cfg.getString("hash"),
                 "system_language_code" to "es","device_model" to android.os.Build.MODEL,
-                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.7.0"))
+                "system_version" to android.os.Build.VERSION.RELEASE,"application_version" to "0.7.1"))
             "authorizationStateWaitPhoneNumber" -> stage.value="Teléfono"
             "authorizationStateWaitCode" -> stage.value="Código"
             "authorizationStateWaitPassword" -> stage.value="Contraseña 2FA"
@@ -148,7 +148,8 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
                     File(ctx.cacheDir,"td").deleteRecursively()
                     (ctx as? Drive)?.vault?.let { v -> v.database.erase();v.blocks.trim() }
                     ctx.noBackupFilesDir.listFiles()?.filter { it.name.startsWith("thumb-") }?.forEach { it.delete() }
-                    store.clear()
+                    store.clearSession()
+                    saved=0L
                 }
                 closing=false
                 client=0
@@ -182,7 +183,8 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
         try { call(obj(if(owner==0L) "close" else "logOut")) }
         catch(e:Exception) { closing=false;throw e }
     }
-    suspend fun send(file:File,tag:String,replace:Long?=null):Long {
+    suspend fun send(file:File,tag:String,replace:Long?=null,chat:Long=owner):Long {
+        require(chat==owner || chat==saved)
         val doc=obj("inputDocument","document" to obj("inputFileLocal","path" to file.path),"disable_content_type_detection" to true)
         val input=obj("inputMessageDocument","document" to doc,"caption" to obj("formattedText","text" to tag))
         if(replace!=null) {
@@ -191,10 +193,10 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
             check(edited.getLong("id")==replace)
             return replace
         }
-        val reply=call(obj("sendMessage","chat_id" to owner,"input_message_content" to input))
+        val reply=call(obj("sendMessage","chat_id" to chat,"input_message_content" to input))
         val id=reply.getLong("id")
         if(reply.isNull("sending_state")) return id
-        val k=owner to id
+        val k=chat to id
         try { return withTimeout(900000) { sent.computeIfAbsent(k){CompletableDeferred()}.await() } }
         finally { sent.remove(k) }
     }
