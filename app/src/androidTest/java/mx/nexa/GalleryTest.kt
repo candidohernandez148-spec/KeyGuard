@@ -40,6 +40,11 @@ class GalleryTest {
         screen.onNodeWithContentDescription("Opciones de vista").performClick()
         screen.onNodeWithText("4 columnas").performClick()
         screen.onNodeWithContentDescription("Seleccionar Hoy").performClick()
+        screen.onNodeWithText("Eliminar de la nube",substring=true).performClick()
+        screen.onNodeWithText("No se borrará ningún archivo del teléfono",substring=true).assertExists()
+        screen.onNodeWithText("Mover a papelera").assertExists()
+        screen.onNodeWithText("Cancelar").performClick()
+        screen.runOnIdle { Assert.assertEquals(data,drive.vault.entries.value) }
         screen.onNodeWithContentDescription("Cancelar selección").performClick()
         screen.onNodeWithText("Colecciones").performClick()
         screen.onNodeWithText("Favoritos").assertIsDisplayed()

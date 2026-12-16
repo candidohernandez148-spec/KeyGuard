@@ -158,7 +158,7 @@ class Upload(context:Context,params:WorkerParameters):CoroutineWorker(context,pa
             val owner=path.getLong("owner")
             if(app.td.owner!=owner) return@withContext Result.failure()
             val uri=Uri.parse(path.getString("uri"))
-            app.vault.runTask("Subida") { check(app.td.owner==owner); app.vault.upload(uri,path.getString("folder"),path.optString("source"),path.optLong("date")) }
+            app.vault.runTask("Subida") { check(app.td.owner==owner); app.vault.upload(uri,path.getString("folder"),path.optString("source"),path.optLong("date"),path.optLong("manualAt")) }
             app.uploads.forget(token)
             Result.success()
         } catch(e:Exception) {
@@ -166,7 +166,7 @@ class Upload(context:Context,params:WorkerParameters):CoroutineWorker(context,pa
             if(Reliability.canRetry(runAttemptCount,e)) return@withContext Result.retry()
             app.td.error.value=when(e) {
                 is SecurityException -> "Acceso perdido. Selecciona de nuevo el archivo original."
-                is TelegramFailure -> e.message ?: "Telegram rechazó la subida."
+                is IllegalStateException -> e.message ?: "Telegram rechazó la subida."
                 else -> "Subida interrumpida. Revisa Transferencias."
             }
             Result.failure()

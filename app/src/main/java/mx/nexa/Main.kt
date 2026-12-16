@@ -248,13 +248,14 @@ class Main:FragmentActivity() {
                                         editing=e;rename=e.name;move=e.folder
                                     }.padding(vertical=12.dp)) {
                                         Text(e.name,fontWeight=FontWeight.Medium,maxLines=2)
+                                        if(bin) Text("${CloudRemoval.daysLeft(e.trashed,System.currentTimeMillis())} días restantes",fontSize=12.sp)
                                         Text(Formatter.formatShortFileSize(this@Main,e.size)+" · "+e.folder.ifBlank{"Raíz"}+
                                             (if((sizes[e.hash]?:0)>1) " · Duplicado" else ""),fontSize=12.sp)
                                     }
                                     TextButton(onClick={vault.star(e)}){Text(if(e.uid in stars) "★" else "☆",fontSize=22.sp)}
                                     if(bin) TextButton(enabled=!busy,onClick={app.task("Restaurar"){edit(e,trash=0L)}}){Text("Restaurar")}
                                     else TextButton(enabled=!busy,onClick={selected=e;save.launch(e.name)}){Text("Guardar")}
-                                    TextButton(enabled=!busy,onClick={pending=e}){Text(if(bin) "Borrar" else "Papelera",color=MaterialTheme.colorScheme.error)}
+                                    TextButton(enabled=!busy,onClick={pending=e}){Symbol(Mark.Bin,if(bin) "Borrar definitivamente" else CloudRemoval.action,tint=MaterialTheme.colorScheme.error)}
                                 }
                                 HorizontalDivider()
                             }
@@ -349,7 +350,7 @@ class Main:FragmentActivity() {
                         }){Text(if(pin) "Desactivar biometría" else "Activar biometría")}
                         OutlinedButton(onClick={show=!show}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.3.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.3.1 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={logout=true}){Text("Cerrar sesión y borrar datos locales")}
                     }
                 }
@@ -371,12 +372,12 @@ class Main:FragmentActivity() {
             }){Text("Guardar")}},dismissButton={TextButton(onClick={editing=null}){Text("Cancelar")}})
         }
         if(logout || pending!=null) AlertDialog(onDismissRequest={logout=false;pending=null},
-            title={Text(if(logout) "¿Guardaste tu clave?" else if(bin) "¿Eliminar definitivamente?" else "¿Mover a la papelera?")},
-            text={Text(if(logout) "Se borrarán tus credenciales, sesión e índice local. Necesitarás tu clave para restaurar." else if(bin) "Se eliminará ${pending?.name} y sus bloques del destino. Es irreversible." else "Se conservará durante 30 días antes de eliminarse en la próxima sincronización.")},
+            title={Text(if(logout) "¿Guardaste tu clave?" else if(bin) "¿Eliminar definitivamente?" else "¿Eliminar de la nube?")},
+            text={Text(if(logout) "Se borrarán tus credenciales, sesión e índice local. Necesitarás tu clave para restaurar." else if(bin) "Se eliminará ${pending?.name} y sus bloques del destino. Es irreversible." else "Se moverá ${pending?.name} a la papelera de NexaDrive durante 30 días. El teléfono se conserva sin cambios. Comprueba que tienes una copia local antes de continuar.")},
             confirmButton={TextButton(onClick={
                 if(logout) app.signOut() else pending?.let { entry ->
                     if(entry.trashed>0) app.task("Borrar"){ delete(entry) }
-                    else app.task("Papelera"){edit(entry,trash=System.currentTimeMillis())}
+                    else app.task(CloudRemoval.action){edit(entry,trash=System.currentTimeMillis())}
                 }
                 logout=false;pending=null
             }){Text("Confirmar")}},

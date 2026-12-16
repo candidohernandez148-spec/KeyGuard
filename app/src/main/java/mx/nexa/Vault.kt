@@ -128,6 +128,11 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         if(skipped>0) td.error.value="$skipped índices sin abrir. Verifica la clave. Se conservó el índice anterior."
         else if(known.keys.any { it !in recovered && it in merged })
             td.error.value="Historial incompleto. Se conservaron los archivos locales sin confirmar."
+        for(item in recovered.values) {
+            val prior=known[item.id]
+            if(item.trashed>0 && (prior==null || prior.trashed!=item.trashed)) rememberRemoval(item,item.trashed)
+            else if(item.trashed==0L && prior!=null && prior.trashed>0) allowAgain(item.hash,item.size)
+        }
         save(merged.values.toList())
         if(complete && skipped==0) {
             val now=System.currentTimeMillis()
@@ -148,13 +153,46 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         val id=push(meta.toString().toByteArray(),INDEX)
         save(listOf(unpack(id,meta))+entries.value)
     }
-    suspend fun upload(uri:Uri,folder:String,source:String="",date:Long=0L) {
-        if(source.isNotBlank() && entries.value.any { it.source==source }) return
-        td.verifyDestination()
+    // This encrypted, per-destination ledger outlives the 30-day cloud trash.
+    private val exclusionsKey get()=CloudRemoval.exclusionKey(td.saved,td.owner)
+    private fun exclusions()=JSONObject(store.read(exclusionsKey) ?: "{}")
+    private fun rememberRemoval(e:Entry,at:Long) {
+        val records=exclusions()
+        val group=records.optJSONObject(e.size.toString()) ?: JSONObject()
+        group.put(e.hash,maxOf(at,group.optLong(e.hash)))
+        records.put(e.size.toString(),group)
+        store.put(exclusionsKey,records.toString())
+    }
+    private fun allowAgain(hash:String,size:Long) {
+        val records=exclusions()
+        val group=records.optJSONObject(size.toString()) ?: return
+        if(!group.has(hash)) return
+        group.remove(hash)
+        if(group.length()==0) records.remove(size.toString())
+        store.put(exclusionsKey,records.toString())
+    }
+    suspend fun upload(uri:Uri,folder:String,source:String="",date:Long=0L,manualAt:Long=0L) {
         val cr=ctx.contentResolver
-        val name=cr.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
-            if(it.moveToFirst()) it.getString(0) else null
-        } ?: "Archivo"
+        val details=cr.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE),null,null,null)?.use {
+            if(it.moveToFirst()) it.getString(0) to (if(it.isNull(1)) -1L else it.getLong(1)) else null
+        }
+        val name=details?.first ?: "Archivo"
+        val length=details?.second ?: -1L
+        val trash=entries.value.filter { it.trashed>0 && (length<0 || length==it.size) }
+        val records=exclusions()
+        val group=records.optJSONObject(length.toString())
+        if(trash.isNotEmpty() || group!=null || (length<0 && records.length()>0)) {
+            val fingerprint=ctx.hashLocal(uri)
+            if(trash.any { it.hash==fingerprint }) {
+                if(manualAt>0) error("Ya está en la papelera. Usa Restaurar antes de respaldar.")
+                return
+            }
+            val whenRemoved=if(length>=0) group?.optLong(fingerprint) ?: 0L else
+                records.keys().asSequence().map { records.getJSONObject(it).optLong(fingerprint) }.maxOrNull() ?: 0L
+            if(CloudRemoval.blocked(whenRemoved,manualAt)) return
+        }
+        if(source.isNotBlank() && entries.value.any { it.source==source && it.trashed==0L }) return
+        td.verifyDestination()
         val uid=UUID.randomUUID().toString()
         val parts=JSONArray()
         val digest=MessageDigest.getInstance("SHA-256")
@@ -198,6 +236,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
             "sha" to hash,"mime" to mime,"source" to source,"date" to (date.takeIf { it>0 } ?: System.currentTimeMillis()))
         if(GalleryRules.media(mime)) ctx.thumbnail(uri)?.let { meta.put("thumb",it) }
         commit(meta)
+        if(manualAt>0) allowAgain(hash,size)
         store.remove(stamp)
     }
     private suspend fun current(e:Entry):JSONObject {
@@ -215,6 +254,8 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         meta.put("name",Rules.safeName(name)).put("folder",folder.trim().take(100)).put("private",hidden)
             .put("trash",trash).put("rev",UUID.randomUUID().toString()).put("date",e.date)
         push(meta.toString().toByteArray(),INDEX,e.id)
+        if(trash>0) rememberRemoval(e,trash)
+        else if(e.trashed>0) allowAgain(e.hash,e.size)
         val updated=unpack(e.id,meta)
         save(entries.value.map { if(it.id==e.id) updated else it })
     }
@@ -261,6 +302,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
     suspend fun delete(e:Entry) {
         val verified=current(e)
         check(e.trashed>0 && verified.optLong("trash")==e.trashed) { "Primero mueve el archivo a la papelera." }
+        rememberRemoval(e,e.trashed)
         val ids=mutableListOf<Long>()
         for(i in 0 until e.parts.length()) {
             val id=e.parts.getLong(i)

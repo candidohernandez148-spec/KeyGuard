@@ -1,4 +1,4 @@
-# NexaDrive 0.3.0
+# NexaDrive 0.3.1
 
 Galería y archivos cifrados para Android ARM64 desde Android 8. La app utiliza la API de Telegram mediante TDLib oficial. Es independiente de Telegram. El mecanismo de almacenamiento usa documentos de Mensajes guardados o de un canal privado propio, sin servidor intermediario.
 
@@ -47,3 +47,11 @@ TDLib 1.8.72 se obtiene de https://github.com/tdlib/td bajo Boost Software Licen
 La pestaña Fotos organiza las miniaturas por día. Toca la marca de la fecha para seleccionar el día completo o mantén pulsada una imagen para iniciar la selección individual. Pellizca la cuadrícula o usa el menú de la primera fecha para elegir tres, cuatro o cinco columnas. En el visor desliza horizontalmente para cambiar de foto y usa dos dedos para ampliar.
 
 Colecciones reúne álbumes, favoritos, papelera, carpeta privada y duplicados. Buscar acepta palabras del nombre, el álbum y la fecha en español y filtros por tipo y estado de copia. No usa reconocimiento de caras ni analiza el contenido de la imagen. La nube superior abre Transferencias. El avatar N abre Ajustes. En ambas pantallas la flecha circular sincroniza el destino.
+
+### Eliminar de la nube
+
+En Fotos mantén pulsada una foto con copia, selecciona las demás y pulsa Eliminar de la nube. También puedes tocar el icono de papelera del visor o de Archivos. La confirmación solo afecta a las entradas del destino de Telegram. No borra el original del teléfono ni descarga automáticamente los elementos sin copia local. Si no tienes una copia local y la necesitas, pulsa Guardar en Archivos antes de confirmar.
+
+En Colecciones → Papelera o Archivos → Papelera puedes restaurar la copia o eliminarla definitivamente. El índice y los bloques cifrados siguen en Telegram mientras están en la papelera. Los elementos vencidos se eliminan al completar una sincronización después de 30 días. Los elementos privados deben sacarse primero de la sección privada.
+
+El dispositivo recuerda, con almacenamiento cifrado local y por destino, qué contenido no debe respaldarse automáticamente de nuevo. La exclusión se compara por tamaño y SHA-256. También puede afectar a copias idénticas. No se comparte automáticamente con otras instalaciones y se pierde al borrar los datos o cerrar sesión. Para volver a subir un archivo tras el borrado definitivo, selecciónalo manualmente. Liberar espacio es una acción distinta que afecta al teléfono.

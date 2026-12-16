@@ -40,7 +40,7 @@ class Queue(private val app:Drive) {
         val name=app.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)
             ?.use { if(it.moveToFirst()) it.getString(0) else null } ?: "Archivo"
         check(owner==app.td.owner && app.ready.value)
-        storage.put(token,data.put("name",Rules.safeName(name)).toString())
+        storage.put(token,data.put("manualAt",System.currentTimeMillis()).put("name",Rules.safeName(name)).toString())
         enqueue(token)
     }
 

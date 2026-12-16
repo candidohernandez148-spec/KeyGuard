@@ -88,6 +88,12 @@ private fun PhotoTile(tile:Tile,app:Drive,selected:Boolean,click:()->Unit,hold:(
                 if(tile.video) Symbol(Mark.Play,"Video",17,Color.White)
             }
         }
+        if(tile.cloud!=null && tile.cloud.trashed>0) {
+            val days=CloudRemoval.daysLeft(tile.cloud.trashed,System.currentTimeMillis())
+            Text("$days días",Modifier.align(Alignment.TopEnd).padding(4.dp)
+                .background(Color.Black.copy(alpha=.72f),RoundedCornerShape(8.dp)).padding(horizontal=5.dp),
+                fontSize=11.sp,color=Color.White)
+        }
         if(selecting) Box(Modifier.padding(6.dp).size(21.dp)
             .background(if(selected) colors.primary else Color.Black.copy(alpha=.20f),CircleShape)
             .border(1.5.dp,Color.White,CircleShape),contentAlignment=Alignment.Center) {
@@ -112,7 +118,7 @@ private fun Player(uri:Uri) {
 }
 
 @Composable
-private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,close:()->Unit) {
+private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,removeCloud:(()->Unit)?,close:()->Unit) {
     val context=LocalContext.current
     var uri by remember { mutableStateOf(tile.local?.uri) }
     var failure by remember { mutableStateOf(false) }
@@ -201,6 +207,7 @@ private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,clo
                         close()
                     }) { Symbol(Mark.Cloud,tint=Color.White); Text("  Respaldar",color=Color.White) }
                 } else TextButton(onClick={info=!info}) {Text("Información",color=Color.White)}
+                if(removeCloud!=null) IconButton(onClick=removeCloud) { Symbol(Mark.Bin,CloudRemoval.action,tint=Color.White) }
                 IconButton(enabled=next!=null,onClick={next?.invoke()},modifier=Modifier.graphicsLayer(rotationZ=180f)) {
                     Symbol(Mark.Back,"Siguiente",tint=if(next!=null) Color.White else Color.Gray)
                 }
@@ -263,7 +270,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     }
     val combined=remember(entries,local) {
         val media=entries.filter { GalleryRules.media(it.mime) }
-        val bySource=media.asReversed().filter { it.source.isNotEmpty() }.associateBy { it.source }
+        val bySource=media.asReversed().filter { CloudRemoval.bindOriginal(it.source,it.trashed) }.associateBy { it.source }
         val stamps=local.map { it.stamp }.toHashSet()
         (local.map { Tile(it,bySource[it.stamp]) } + media.filter { it.source !in stamps || bySource[it.source]?.id!=it.id }.map { Tile(null,it) })
             .sortedByDescending { it.date }
@@ -355,11 +362,17 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                         chosen=emptySet()
                     }) { Text("Respaldar") }
                 }
+                if(!bin && section!="Privada" && remote.isNotEmpty()) {
+                    TextButton(enabled=!busy,onClick={action=CloudRemoval.action}) {
+                        Symbol(Mark.Bin,sizeDp=19,tint=MaterialTheme.colorScheme.error)
+                        Text(" "+CloudRemoval.action,color=MaterialTheme.colorScheme.error)
+                    }
+                }
                 if(remote.size==selected.size && !busy) {
                     val operations=when {
                         bin -> listOf("Restaurar","Eliminar definitivamente")
                         section=="Privada" -> listOf("Sacar de privada")
-                        else -> listOf("Álbum","Favorito","Privada","Papelera")+
+                        else -> listOf("Álbum","Favorito","Privada")+
                             (if(selected.size==1) listOf("Renombrar") else emptyList())+
                             (if(Build.VERSION.SDK_INT>=30 && selected.all { it.local!=null } && selected.size<=100) listOf("Liberar espacio") else emptyList())
                     }
@@ -473,25 +486,31 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
         key(tile.key) {
             Viewer(app,tile,
                 if(pos>0) ({ viewer=tiles[pos-1] }) else null,
-                if(pos>=0 && pos<tiles.lastIndex) ({ viewer=tiles[pos+1] }) else null
+                if(pos>=0 && pos<tiles.lastIndex) ({ viewer=tiles[pos+1] }) else null,
+                if(!bin && !busy && section!="Privada" && tile.cloud!=null && pos>=0) ({
+                    viewer=null
+                    chosen=setOf(tile.key)
+                    action=CloudRemoval.action
+                }) else null
             ) { viewer=null }
         }
     }
     if(action.isNotEmpty()) {
+        val affected=if(action==CloudRemoval.action) selected.filter { it.cloud!=null } else selected
         val editing=action=="Renombrar" || action=="Álbum"
-        AlertDialog(onDismissRequest={action=""},title={Text("$action · ${selected.size}")},text={
+        AlertDialog(onDismissRequest={action=""},title={Text("$action · ${affected.size}")},text={
             if(editing) OutlinedTextField(input,{input=it.take(100)},singleLine=true,label={Text(if(action=="Álbum") "Nombre del álbum" else "Nuevo nombre")})
             else Text(when(action) {
                 "Liberar espacio" -> "Se volverán a leer y verificar los bloques. Android te pedirá permiso para borrar solo los originales seleccionados del teléfono."
                 "Privada" -> "Se ocultará la copia en NexaDrive y se pedirá biometría. El original sigue en la galería de Samsung."
-                "Papelera" -> "La copia de la nube se podrá restaurar durante 30 días. El original local no se borra."
+                CloudRemoval.action -> CloudRemoval.confirmation(affected.size,affected.count { it.local==null })
                 "Eliminar definitivamente" -> "Se borrarán los bloques de Telegram. Es irreversible."
                 else -> "¿Aplicar a la selección?"
             })
-        },confirmButton={TextButton(enabled=!busy && selected.isNotEmpty() && (!editing || input.isNotBlank()),onClick={
+        },confirmButton={TextButton(enabled=!busy && affected.isNotEmpty() && (!editing || input.isNotBlank()),onClick={
             val operation=action
             val name=input.trim()
-            val target=selected.toList()
+            val target=affected.toList()
             action=""
             chosen=emptySet()
             app.task(operation) {
@@ -505,7 +524,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                         "Sacar de privada" -> edit(e,hidden=false)
                         "Renombrar" -> edit(e,name=name)
                         "Álbum" -> edit(e,folder=name)
-                        "Papelera" -> edit(e,trash=System.currentTimeMillis())
+                        CloudRemoval.action -> edit(e,trash=System.currentTimeMillis())
                         "Restaurar" -> edit(e,trash=0L)
                         "Eliminar definitivamente" -> delete(e)
                     }
