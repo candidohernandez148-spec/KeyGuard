@@ -209,6 +209,13 @@ class TransferIntegrationTest {
                     Assert.assertEquals(3,result[0].toInt())
                 } finally {source.close()}
                 Assert.assertEquals(8388608,Entry(700,JSONObject(adaptive.meta.toString()).apply {remove("chunk")}).chunk)
+                val preview=File(root,"preview")
+                other.runTask("Sincronizando") {
+                    withTimeout(30000) { other.photoPreview(adaptive,preview,gateway.owner) }
+                    Assert.assertEquals("Sincronizando",other.progress.value)
+                    Assert.assertEquals(adaptive.hash,isolated.hashLocal(Uri.fromFile(preview)))
+                    Assert.assertTrue(runCatching { other.photoPreview(adaptive,preview,-2L) }.isFailure)
+                }
                 other.save(emptyList())
             }
         } finally {

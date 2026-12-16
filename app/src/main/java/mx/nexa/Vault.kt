@@ -408,24 +408,26 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         blocks.throttle(encrypted.size.toLong(),t)
         return data
     }
-    private suspend fun stream(e:Entry,output:java.io.OutputStream?):String {
+    private suspend fun stream(e:Entry,output:java.io.OutputStream?,viewGuard:(()->Unit)?=null):String {
         val digest=MessageDigest.getInstance("SHA-256")
         val start=android.os.SystemClock.elapsedRealtime()
         var size=0L
         var first=0
         while(first<e.parts.length()) {
-            checkpoint()
-            val end=minOf(first+blocks.lanes,e.parts.length())
+            currentCoroutineContext().ensureActive()
+            if(viewGuard==null) checkpoint() else viewGuard()
+            val lanes=if(viewGuard==null) blocks.lanes else 1
+            val end=minOf(first+lanes,e.parts.length())
             coroutineScope {
                 val jobs=(first until end).map { i->async { block(e,i,output==null) } }
                 for(job in jobs) {
-                    progress.value="Verificando · ${first+1} de ${e.parts.length()}"
+                    if(viewGuard==null) progress.value="Verificando · ${first+1} de ${e.parts.length()}"
                     val bytes=job.await()
                     digest.update(bytes)
                     output?.write(bytes)
                     size+=bytes.size
                     first++
-                    tick(e.name,size,e.size,start)
+                    if(viewGuard==null) tick(e.name,size,e.size,start)
                 }
             }
         }
@@ -451,6 +453,20 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         if(list.isEmpty()) report.value="La bóveda no tiene archivos activos."
         store.put("audit-${td.owner}",report.value)
         store.put(scopeName("audit-status"),report.value)
+    }
+    // A read-only viewer must not take the transfer mutex or change its pause/progress state.
+    internal suspend fun photoPreview(e:Entry,file:File,chat:Long) {
+        val account=td.saved
+        fun guard() {
+            check(account!=0L && account==td.saved && chat!=0L && td.owner==chat)
+            check(entries.value.any { it.id==e.id && it.uid==e.uid && it.hash==e.hash &&
+                it.privateItem==e.privateItem && it.trashed==e.trashed })
+        }
+        guard()
+        current(e)
+        file.outputStream().use { stream(e,it,::guard) }
+        currentCoroutineContext().ensureActive()
+        guard()
     }
     suspend fun preview(e:Entry,file:File) {
         current(e)

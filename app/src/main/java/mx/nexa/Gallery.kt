@@ -45,7 +45,7 @@ import java.util.Locale
 
 private fun todayKey()=LocalDate.now()
 
-private data class Tile(val local:LocalMedia?,val cloud:Entry?) {
+internal data class Tile(val local:LocalMedia?,val cloud:Entry?) {
     val key=local?.uri?.toString() ?: "cloud-${cloud!!.id}"
     val name=cloud?.name ?: local!!.name
     val video=(cloud?.mime ?: local!!.mime).startsWith("video/")
@@ -127,135 +127,157 @@ fun Player(uri:Uri,mark:String) {
 }
 
 @Composable
-private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,slides:Boolean,toggleSlides:()->Unit,removeCloud:(()->Unit)?,close:()->Unit) {
-    val context=LocalContext.current
-    var uri by remember { mutableStateOf(tile.local?.uri) }
-    var failure by remember { mutableStateOf(false) }
-    LaunchedEffect(tile.key) {
-        if(uri!=null || tile.video) return@LaunchedEffect
-        val file=withContext(Dispatchers.IO) {
-            val dir=File(context.cacheDir,"view").apply { mkdirs() }
-            File(dir,java.util.UUID.randomUUID().toString())
+internal fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,slides:Boolean,toggleSlides:()->Unit,removeCloud:(()->Unit)?,close:()->Unit) {
+    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.SecureOn)) {
+        key(tile.key) {
+            PhotoContent(app,tile,previous,next,slides,toggleSlides,removeCloud,close)
         }
+    }
+}
+
+@Composable
+private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,slides:Boolean,toggleSlides:()->Unit,removeCloud:(()->Unit)?,close:()->Unit) {
+    val context=LocalContext.current
+    val goNext by rememberUpdatedState(next)
+    val goBack by rememberUpdatedState(previous)
+    var attempt by remember { mutableIntStateOf(0) }
+    var remote by remember { mutableStateOf(tile.local==null) }
+    var uri by remember(attempt,remote) { mutableStateOf(if(remote) null else tile.local?.uri) }
+    var failure by remember(attempt,remote) { mutableStateOf<String?>(null) }
+    var ready by remember(attempt,remote) { mutableStateOf(false) }
+    val chat=remember { app.td.owner }
+    LaunchedEffect(attempt,remote) {
+        if(!remote || tile.video) return@LaunchedEffect
+        val file=File(File(context.cacheDir,"view"),java.util.UUID.randomUUID().toString())
         try {
-            withContext(Dispatchers.IO) {
-                app.vault.runTask("Abrir") { app.vault.preview(requireNotNull(tile.cloud),file) }
+            withTimeout(90000L) {
+                withContext(Dispatchers.IO) {
+                    file.parentFile?.mkdirs()
+                    app.vault.photoPreview(requireNotNull(tile.cloud),file,chat)
+                }
             }
             uri=Uri.fromFile(file)
             awaitCancellation()
+        } catch(_:TimeoutCancellationException) {
+            failure="Telegram tardó demasiado en responder."
         } catch(e:CancellationException) { throw e }
-          catch(_:Exception) { failure=true }
+          catch(_:MessageMissing) { failure="La copia ya no está disponible. Sincroniza la galería." }
+          catch(_:Exception) { failure="No se pudo verificar la copia. Revisa la conexión y sincroniza." }
         finally { file.delete() }
     }
-    val opening=remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(tile.key){opening.animateTo(1f,androidx.compose.animation.core.tween(180))}
     val favorites by app.vault.stars.collectAsState()
     var editingPhoto by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
-    LaunchedEffect(slides,uri,info,editingPhoto,failure) {
-        if(slides && !info && !editingPhoto && (uri!=null || failure)) {
+    LaunchedEffect(slides,ready,info,editingPhoto) {
+        if(slides && !info && !editingPhoto && ready) {
             delay(4500)
-            next?.invoke() ?: toggleSlides()
+            goNext?.invoke() ?: toggleSlides()
         }
     }
     var zoom by remember { mutableFloatStateOf(1f) }
     var shift by remember { mutableStateOf(Offset.Zero) }
     val date=if(tile.date>0) Instant.ofEpochMilli(tile.date).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("d MMM yyyy  ·  HH:mm",Locale.forLanguageTag("es-MX"))) else "Sin fecha"
-    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.SecureOn)) {
-        Column(Modifier.fillMaxSize().background(Color.Black).graphicsLayer {alpha=opening.value;scaleX=.95f+.05f*opening.value;scaleY=scaleX}.safeDrawingPadding()) {
-            if(editingPhoto && uri!=null) PhotoEdit(requireNotNull(uri)){editingPhoto=false}
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                IconButton(onClick=close){ Symbol(Mark.Back,"Volver",tint=Color.White) }
-                Text(date,Modifier.weight(1f),maxLines=1,color=Color.White,fontSize=15.sp)
-                tile.cloud?.let { e->
-                    IconButton(enabled=e.trashed==0L,onClick={app.task("Favorito"){star(e)}}) {
-                        Symbol(Mark.Heart,"Favorito",tint=if(e.uid in favorites) Color(0xFFFFACC2) else Color.White,heavy=e.uid in favorites)
-                    }
+    Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+        if(editingPhoto && uri!=null) PhotoEdit(requireNotNull(uri)){editingPhoto=false}
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick=close){ Symbol(Mark.Back,"Volver",tint=Color.White) }
+            Text(date,Modifier.weight(1f),maxLines=1,color=Color.White,fontSize=15.sp)
+            tile.cloud?.let { e->
+                IconButton(enabled=e.trashed==0L,onClick={app.task("Favorito"){star(e)}}) {
+                    Symbol(Mark.Heart,"Favorito",tint=if(e.uid in favorites) Color(0xFFFFACC2) else Color.White,heavy=e.uid in favorites)
                 }
-                IconButton(onClick={info=!info}) { Symbol(Mark.More,"Detalles",tint=Color.White) }
             }
-            Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center) {
-                val source=uri
-                when {
-                    failure -> Text("No se pudo abrir. Revisa la conexión y sincroniza.",color=Color.White)
-                    source==null && tile.video && tile.cloud!=null -> StreamVideo(app.vault,tile.cloud)
-                    source==null -> CircularProgressIndicator()
-                    tile.video -> Player(source,requireNotNull(tile.local).stamp)
-                    else -> {
-                        val touch=Modifier.pointerInput(source) {
-                            var last=0L
-                            var previousPoint=Offset.Zero
-                            awaitEachGesture {
-                                val down=awaitFirstDown(requireUnconsumed=false)
-                                var taps=true
-                                var swipe=Offset.Zero
-                                var pinch=zoom>1f
-                                do {
-                                    val event=awaitPointerEvent()
-                                    if(event.changes.size>1) pinch=true
-                                    if(event.changes.size>1 || (event.changes.first().position-down.position).getDistance()>viewConfiguration.touchSlop) taps=false
-                                    val pan=event.calculatePan()
-                                    if(pinch) {
-                                        zoom=(zoom*event.calculateZoom()).coerceIn(1f,6f)
-                                        val x=size.width*(zoom-1f)/2
-                                        val y=size.height*(zoom-1f)/2
-                                        shift=Offset((shift.x+pan.x).coerceIn(-x,x),(shift.y+pan.y).coerceIn(-y,y))
-                                    } else swipe+=pan
-                                    event.changes.forEach { it.consume() }
-                                } while(event.changes.any { it.pressed })
-                                if(taps) {
-                                    if(last>0 && down.uptimeMillis-last in 40L..viewConfiguration.doubleTapTimeoutMillis &&
-                                        (previousPoint-down.position).getDistance()<viewConfiguration.touchSlop*5) {
-                                        zoom=if(zoom>1f) 1f else 2.5f
-                                        shift=if(zoom==1f) Offset.Zero else Offset((size.width/2f-down.position.x)*(zoom-1),(size.height/2f-down.position.y)*(zoom-1))
-                                        last=0L
-                                    } else {last=down.uptimeMillis;previousPoint=down.position}
-                                } else last=0L
-                                if(!pinch && kotlin.math.abs(swipe.y)>size.height*.14f && kotlin.math.abs(swipe.y)>kotlin.math.abs(swipe.x)) {
-                                    if(swipe.y<0) info=true else if(info) info=false else close()
-                                }
-                                if(!pinch && kotlin.math.abs(swipe.x)>size.width*.18f && kotlin.math.abs(swipe.x)>kotlin.math.abs(swipe.y)) {
-                                    if(swipe.x<0) next?.invoke() else previous?.invoke()
-                                }
+            IconButton(onClick={info=!info}) { Symbol(Mark.More,"Detalles",tint=Color.White) }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center) {
+            val source=uri
+            when {
+                failure!=null -> Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text(failure.orEmpty(),color=Color.White)
+                    Button(onClick={ remote=tile.local==null;attempt++ }) { Text("Reintentar") }
+                }
+                source==null && tile.video && tile.cloud!=null -> StreamVideo(app.vault,tile.cloud)
+                source==null -> CircularProgressIndicator()
+                tile.video -> Player(source,requireNotNull(tile.local).stamp)
+                else -> {
+                    val touch=Modifier.pointerInput(source) {
+                        var last=0L
+                        var previousPoint=Offset.Zero
+                        awaitEachGesture {
+                            val down=awaitFirstDown(requireUnconsumed=false)
+                            var taps=true
+                            var swipe=Offset.Zero
+                            var pinch=zoom>1f
+                            do {
+                                val event=awaitPointerEvent()
+                                if(event.changes.size>1) pinch=true
+                                if(event.changes.size>1 || (event.changes.first().position-down.position).getDistance()>viewConfiguration.touchSlop) taps=false
+                                val pan=event.calculatePan()
+                                if(pinch) {
+                                    zoom=(zoom*event.calculateZoom()).coerceIn(1f,6f)
+                                    val x=size.width*(zoom-1f)/2
+                                    val y=size.height*(zoom-1f)/2
+                                    shift=Offset((shift.x+pan.x).coerceIn(-x,x),(shift.y+pan.y).coerceIn(-y,y))
+                                } else swipe+=pan
+                                event.changes.forEach { it.consume() }
+                            } while(event.changes.any { it.pressed })
+                            if(taps) {
+                                if(last>0 && down.uptimeMillis-last in 40L..viewConfiguration.doubleTapTimeoutMillis &&
+                                    (previousPoint-down.position).getDistance()<viewConfiguration.touchSlop*5) {
+                                    zoom=if(zoom>1f) 1f else 2.5f
+                                    shift=if(zoom==1f) Offset.Zero else Offset((size.width/2f-down.position.x)*(zoom-1),(size.height/2f-down.position.y)*(zoom-1))
+                                    last=0L
+                                } else {last=down.uptimeMillis;previousPoint=down.position}
+                            } else last=0L
+                            if(!pinch && kotlin.math.abs(swipe.y)>size.height*.14f && kotlin.math.abs(swipe.y)>kotlin.math.abs(swipe.x)) {
+                                if(swipe.y<0) info=true else if(info) info=false else close()
+                            }
+                            if(!pinch && kotlin.math.abs(swipe.x)>size.width*.18f && kotlin.math.abs(swipe.x)>kotlin.math.abs(swipe.y)) {
+                                if(swipe.x<0) goNext?.invoke() else goBack?.invoke()
                             }
                         }
-                        val request=remember(source){ImageRequest.Builder(context).data(source).size(if(Runtime.getRuntime().maxMemory()<256L*1048576) 1200 else 2400)
-                            .diskCachePolicy(CachePolicy.DISABLED).memoryCachePolicy(if(tile.local!=null && tile.cloud?.privateItem!=true) CachePolicy.ENABLED else CachePolicy.DISABLED).build()}
-                        AsyncImage(request,tile.name,Modifier.fillMaxSize().then(touch)
-                            .graphicsLayer(scaleX=zoom,scaleY=zoom,translationX=shift.x,translationY=shift.y),
-                            onError={failure=true})
                     }
+                    val request=remember(source,attempt){ImageRequest.Builder(context).data(source).size(if(Runtime.getRuntime().maxMemory()<256L*1048576) 1200 else 2048)
+                        .diskCachePolicy(CachePolicy.DISABLED).memoryCachePolicy(if(!remote && tile.cloud?.privateItem!=true) CachePolicy.ENABLED else CachePolicy.DISABLED).build()}
+                    AsyncImage(request,tile.name,Modifier.fillMaxSize().testTag(if(ready) "photo-ready" else "photo-loading").then(touch)
+                        .graphicsLayer(scaleX=zoom,scaleY=zoom,translationX=shift.x,translationY=shift.y),
+                        onSuccess={ready=true},
+                        onError={
+                            if(!remote && tile.cloud!=null) remote=true
+                            else failure=if(remote) "No se pudo leer la foto de Telegram." else "No se pudo leer la foto. Revisa los permisos."
+                        })
+                    if(!ready) CircularProgressIndicator()
                 }
             }
-            if(info) Column(Modifier.fillMaxWidth().background(Color(0xFF202124),RoundedCornerShape(18.dp)).padding(18.dp)) {
-                if(!tile.video) uri?.let { Details(it) }
-                Text(tile.name,color=Color.White,fontWeight=FontWeight.Medium)
-                Text(tile.album+" · "+android.text.format.Formatter.formatFileSize(context,tile.cloud?.size ?: tile.local!!.size),color=Color.LightGray)
-                Text(if(tile.cloud!=null) "Copia cifrada en NexaDrive" else "Solo en el dispositivo",color=Color.LightGray)
+        }
+        if(info) Column(Modifier.fillMaxWidth().background(Color(0xFF202124),RoundedCornerShape(18.dp)).padding(18.dp)) {
+            if(!tile.video) uri?.let { Details(it) }
+            Text(tile.name,color=Color.White,fontWeight=FontWeight.Medium)
+            Text(tile.album+" · "+android.text.format.Formatter.formatFileSize(context,tile.cloud?.size ?: tile.local!!.size),color=Color.LightGray)
+            Text(if(tile.cloud!=null) "Copia cifrada en NexaDrive" else "Solo en el dispositivo",color=Color.LightGray)
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+            IconButton(enabled=previous!=null,onClick={previous?.invoke()}) { Symbol(Mark.Back,"Anterior",tint=if(previous!=null) Color.White else Color.Gray) }
+            if(tile.video && tile.cloud?.privateItem!=true && (tile.cloud?.trashed ?: 0L)==0L) {
+                TextButton(onClick={
+                    context.openMovie(app,tile.local?.uri,tile.cloud,tile.local?.stamp ?: requireNotNull(tile.cloud).uid)
+                    close()
+                }){ Text("Pantalla completa",color=Color.White) }
+            } else if(!tile.video && (next!=null || slides)) {
+                TextButton(onClick=toggleSlides){Text(if(slides) "Pausar" else "Presentación",color=Color.White)}
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-                IconButton(enabled=previous!=null,onClick={previous?.invoke()}) { Symbol(Mark.Back,"Anterior",tint=if(previous!=null) Color.White else Color.Gray) }
-                if(tile.video && tile.cloud?.privateItem!=true && (tile.cloud?.trashed ?: 0L)==0L) {
-                    TextButton(onClick={
-                        context.openMovie(app,tile.local?.uri,tile.cloud,tile.local?.stamp ?: requireNotNull(tile.cloud).uid)
-                        close()
-                    }){ Text("Pantalla completa",color=Color.White) }
-                } else if(!tile.video && (next!=null || slides)) {
-                    TextButton(onClick=toggleSlides){Text(if(slides) "Pausar" else "Presentación",color=Color.White)}
-                }
-                if(tile.cloud==null && tile.local!=null) {
-                    TextButton(onClick={
-                        val owner=app.td.owner
-                        app.act { app.uploads.add(tile.local.uri,tile.local.album,owner,tile.local) }
-                        close()
-                    }) { Symbol(Mark.Cloud,tint=Color.White); Text("  Respaldar",color=Color.White) }
-                } else TextButton(onClick={info=!info}) {Text("Información",color=Color.White)}
-                if(!tile.video && uri!=null && tile.cloud?.privateItem!=true) TextButton(onClick={editingPhoto=true}) {Text("Editar",color=Color.White)}
-                if(removeCloud!=null) IconButton(onClick=removeCloud) { Symbol(Mark.Bin,CloudRemoval.action,tint=Color.White) }
-                IconButton(enabled=next!=null,onClick={next?.invoke()},modifier=Modifier.graphicsLayer(rotationZ=180f)) {
-                    Symbol(Mark.Back,"Siguiente",tint=if(next!=null) Color.White else Color.Gray)
-                }
+            if(tile.cloud==null && tile.local!=null) {
+                TextButton(onClick={
+                    val owner=app.td.owner
+                    app.act { app.uploads.add(tile.local.uri,tile.local.album,owner,tile.local) }
+                    close()
+                }) { Symbol(Mark.Cloud,tint=Color.White); Text("  Respaldar",color=Color.White) }
+            } else TextButton(onClick={info=!info}) {Text("Información",color=Color.White)}
+            if(ready && tile.cloud?.privateItem!=true) TextButton(onClick={editingPhoto=true}) {Text("Editar",color=Color.White)}
+            if(removeCloud!=null) IconButton(onClick=removeCloud) { Symbol(Mark.Bin,CloudRemoval.action,tint=Color.White) }
+            IconButton(enabled=next!=null,onClick={next?.invoke()},modifier=Modifier.graphicsLayer(rotationZ=180f)) {
+                Symbol(Mark.Back,"Siguiente",tint=if(next!=null) Color.White else Color.Gray)
             }
         }
     }
@@ -722,28 +744,16 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     viewer?.let { tile ->
         val pos=tiles.indexOfFirst { it.key==tile.key }
         val following=if(slides) tiles.asSequence().drop(pos+1).firstOrNull { !it.video } else tiles.getOrNull(pos+1)
-        LaunchedEffect(tile.key,following?.key) {
-            for(candidate in listOfNotNull(following,tiles.getOrNull(pos-1))) {
-            val next=candidate.local
-            if(next!=null && !candidate.video && section!="Privada") {
-                val loader=coil.Coil.imageLoader(context)
-                val targetSize=if(Runtime.getRuntime().maxMemory()<256L*1048576) 1200 else 2400
-                loader.execute(ImageRequest.Builder(context).data(next.uri).size(targetSize).diskCachePolicy(CachePolicy.DISABLED).build())
-            }
-            }
-        }
-        key(tile.key) {
-            Viewer(app,tile,
-                if(pos>0) ({ viewer=tiles[pos-1] }) else null,
-                if(pos>=0 && following!=null) ({ viewer=following }) else null,
-                slides,{slides=!slides},
-                if(!bin && !busy && section!="Privada" && tile.cloud!=null && pos>=0) ({
-                    slides=false;viewer=null
-                    chosen=setOf(tile.key)
-                    action=CloudRemoval.action
-                }) else null
-            ) { slides=false;viewer=null }
-        }
+        Viewer(app,tile,
+            if(pos>0) ({ viewer=tiles[pos-1] }) else null,
+            if(pos>=0 && following!=null) ({ viewer=following }) else null,
+            slides,{slides=!slides},
+            if(!bin && !busy && section!="Privada" && tile.cloud!=null && pos>=0) ({
+                slides=false;viewer=null
+                chosen=setOf(tile.key)
+                action=CloudRemoval.action
+            }) else null
+        ) { slides=false;viewer=null }
     }
     var confirmation by remember(action) { mutableStateOf("") }
     if(action.isNotEmpty()) {

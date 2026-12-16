@@ -376,7 +376,7 @@ class Main:FragmentActivity() {
                 verticalArrangement=Arrangement.spacedBy(if(gallery) 0.dp else 10.dp)) {
                 if(tab==0) Text(location,maxLines=1,fontSize=13.sp)
                 when(tab) {
-                    3,4,5 -> key(tab,location) {
+                    3,4,5 -> key(tab,app.td.saved,app.td.owner) {
                         Gallery(app,tab==4,tab==5,timelineState,{callback ->verify(callback)}) { path ->
                             folder=path
                             tab=0
@@ -620,7 +620,7 @@ class Main:FragmentActivity() {
                         OutlinedButton(enabled=!busy,onClick={app.refreshLibrary()}) {Text("Recuperar todos los índices")}
                         OutlinedButton(onClick={if(show) show=false else verify {show=true}}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.8.1 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.8.2 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión")}
                     }
                 }

@@ -133,7 +133,7 @@ jobs:
             adb install --no-streaming smoke/debug/app-debug.apk
             adb install --no-streaming smoke/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w mx.nexa.drive.android.uitest.test/androidx.test.runner.AndroidJUnitRunner | tee results.txt
-            grep -F 'OK (4 tests)' results.txt
+            grep -F 'OK (5 tests)' results.txt
   distribution:
     needs: install
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' && vars.NEXA_DISTRIBUTION == 'enabled'

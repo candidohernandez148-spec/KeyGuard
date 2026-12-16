@@ -14,6 +14,40 @@ import org.junit.*
 
 class GalleryTest {
     @get:Rule val screen=createAndroidComposeRule<ComponentActivity>()
+    @Test fun viewerOpensAndRetriesWithoutLeavingDialog() {
+        val app=screen.activity.application as Drive
+        val dir=java.io.File(app.cacheDir,java.util.UUID.randomUUID().toString()).apply { mkdirs() }
+        fun photo(i:Int)=java.io.File(dir,"image-$i.png")
+        fun write(i:Int) {
+            val bitmap=android.graphics.Bitmap.createBitmap(64,64,android.graphics.Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.RED)
+            photo(i).outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)) }
+            bitmap.recycle()
+        }
+        val index=mutableIntStateOf(0)
+        fun loaded() {
+            screen.waitUntil(15000) { screen.onAllNodesWithTag("photo-ready").fetchSemanticsNodes().size==1 }
+            screen.onNodeWithTag("photo-ready").assertIsDisplayed()
+        }
+        try {
+            write(0)
+            screen.setContent {
+                val f=photo(index.intValue)
+                val tile=Tile(LocalMedia(android.net.Uri.fromFile(f),f.name,"image/png","Test",0L,f.length(),0L,"test"),null)
+                MaterialTheme { Viewer(app,tile,null,{index.intValue=1},false,{},null,{}) }
+            }
+            loaded()
+            screen.onNodeWithContentDescription("Detalles").performClick()
+            loaded()
+            screen.onNodeWithContentDescription("Detalles").performClick()
+            screen.onNodeWithContentDescription("Siguiente").performScrollTo().performClick()
+            screen.waitUntil(15000) { screen.onAllNodesWithText("Reintentar").fetchSemanticsNodes().isNotEmpty() }
+            write(1)
+            screen.onNodeWithText("Reintentar").performClick()
+            loaded()
+            screen.onNodeWithContentDescription("image-1.png").assertIsDisplayed()
+        } finally { dir.deleteRecursively() }
+    }
     @Test fun accessAndEncryptedIndex() {
         val app=screen.activity.application as Drive
         val sent=Delivery.parse(json("type" to obj("authenticationCodeTypeTelegramMessage","length" to 5),
