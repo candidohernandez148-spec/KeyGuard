@@ -127,7 +127,7 @@ class Drive:Application() {
             td.location.value=verified.name
             applyLocal(cache)
             destinations.value=emptyList()
-            notice.value="Destino listo. Pulsa Archivos para subir o Sincronizar para recuperar."
+            notice.value="Destino listo. Pulsa Nube para subir o Sincronizar para recuperar."
         } finally { exits.clear() }
     }
     fun refresh()=task("Sincronizar"){ sync() }

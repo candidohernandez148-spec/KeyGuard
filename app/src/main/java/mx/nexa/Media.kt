@@ -80,6 +80,7 @@ fun Drive.photoSelection():Set<String>? {
     val array=org.json.JSONArray(json)
     return (0 until array.length()).map { array.getString(it) }.toSet()
 }
+fun Drive.interval()=secrets.read("interval")?.toIntOrNull()?.takeIf { it in listOf(1,6,12,24) } ?: 6
 fun Drive.camera(enabled:Boolean,wifi:Boolean,folders:Set<String>?=null) {
     if(folders!=null) secrets.put("photo-folders",org.json.JSONArray(folders.toList()).toString())
     if(!enabled) secrets.remove("photo-folders")
@@ -87,7 +88,7 @@ fun Drive.camera(enabled:Boolean,wifi:Boolean,folders:Set<String>?=null) {
     secrets.put("camera",if(enabled) "yes" else "no")
     secrets.put("wifi",if(wifi) "yes" else "no")
     if(!enabled) { manager.cancelUniqueWork("camera");return }
-    val req=androidx.work.PeriodicWorkRequestBuilder<CameraWorker>(6,java.util.concurrent.TimeUnit.HOURS)
+    val req=androidx.work.PeriodicWorkRequestBuilder<CameraWorker>(interval().toLong(),java.util.concurrent.TimeUnit.HOURS)
         .setConstraints(androidx.work.Constraints.Builder()
             .setRequiredNetworkType(if(wifi) androidx.work.NetworkType.UNMETERED else androidx.work.NetworkType.CONNECTED)
             .setRequiresBatteryNotLow(true).setRequiresCharging(secrets.read("charging")=="yes").build())

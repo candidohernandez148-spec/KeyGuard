@@ -42,6 +42,12 @@ class TransferIntegrationTest {
                             "document" to json("document" to json("size" to dest.length(),"id" to id)))
                         json("id" to id,"content" to content).also { files[id]=it }
                     }
+                    "deleteMessages" -> {
+                        Assert.assertEquals(owner,q.getLong("chat_id"))
+                        val ids=q.getJSONArray("message_ids")
+                        repeat(ids.length()) { files.remove(ids.getLong(it)) }
+                        obj("ok")
+                    }
                     "getMessage" -> files.getValue(q.getLong("message_id"))
                     "downloadFile" -> {
                         val id=q.getLong("file_id")
@@ -86,13 +92,21 @@ class TransferIntegrationTest {
                 vault.download(item,Uri.fromFile(output),token)
                 Assert.assertEquals(1,reads.getValue(first))
                 Assert.assertEquals(isolated.hashLocal(original),isolated.hashLocal(Uri.fromFile(output)))
+                secrets.put("trash-days","60")
                 vault.edit(item,trash=System.currentTimeMillis())
                 vault.local()
                 val inTrash=vault.entries.value.single()
                 Assert.assertTrue(inTrash.trashed>0)
+                Assert.assertEquals(60,inTrash.trashDays)
                 Assert.assertTrue(input.exists())
                 vault.edit(inTrash,trash=0)
                 Assert.assertEquals(0L,vault.entries.value.single().trashed)
+                vault.edit(vault.entries.value.single(),trash=System.currentTimeMillis())
+                vault.delete(vault.entries.value.single())
+                Assert.assertTrue(files.isEmpty())
+                Assert.assertEquals(isolated.hashLocal(original),isolated.hashLocal(Uri.fromFile(output)))
+                vault.upload(original,"test")
+                Assert.assertTrue(files.isEmpty())
             }
         } finally {
             root.deleteRecursively()

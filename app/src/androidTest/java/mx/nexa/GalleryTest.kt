@@ -45,7 +45,7 @@ class GalleryTest {
         screen.setContent {
             MaterialTheme {
                 var tab by remember { mutableIntStateOf(3) }
-                val labels=listOf("Archivos","Transferencias","Ajustes","Fotos","Colecciones","Buscar")
+                val labels=listOf("Nube","Transferencias","Ajustes","Fotos","Colecciones","Buscar")
                 val state=rememberLazyGridState()
                 Column(Modifier.fillMaxSize()) {
                     PhotoHeader(tab,labels[tab],0,false,{tab=it},{})
@@ -63,7 +63,9 @@ class GalleryTest {
         screen.onNodeWithContentDescription("Seleccionar Hoy").performClick()
         screen.onNodeWithText("Eliminar de la nube",substring=true).performClick()
         screen.onNodeWithText("No se borrará ningún archivo del teléfono",substring=true).assertExists()
-        screen.onNodeWithText("Mover a papelera").assertExists()
+        screen.onNodeWithText("Mover a papelera").assertIsNotEnabled()
+        screen.onNodeWithText("Liberar espacio").assertDoesNotExist()
+        screen.onNodeWithText("Etiquetar").assertDoesNotExist()
         screen.onNodeWithText("Cancelar").performClick()
         screen.runOnIdle { Assert.assertEquals(data,drive.vault.entries.value) }
         screen.onNodeWithContentDescription("Cancelar selección").performClick()

@@ -89,7 +89,7 @@ fun PhotoHeader(tab:Int,label:String,waiting:Int,busy:Boolean,onTab:(Int)->Unit,
 fun PhotoBar(tab:Int,labels:List<String>,change:(Int)->Unit) {
     val colors=MaterialTheme.colorScheme
     NavigationBar(containerColor=colors.surfaceContainer,tonalElevation=0.dp,windowInsets=WindowInsets(0,0,0,0)) {
-        for((i,mark) in listOf(3 to Mark.Photos,4 to Mark.Albums,5 to Mark.Search,0 to Mark.Folder)) {
+        for((i,mark) in listOf(3 to Mark.Photos,4 to Mark.Albums,5 to Mark.Search,0 to Mark.Cloud)) {
             NavigationBarItem(selected=tab==i,onClick={change(i)},
                 icon={Symbol(mark,heavy=tab==i)},label={Text(labels[i],fontSize=11.sp,maxLines=1,fontWeight=if(tab==i) FontWeight.SemiBold else FontWeight.Normal)},
                 colors=NavigationBarItemDefaults.colors(indicatorColor=colors.primaryContainer,selectedIconColor=colors.onPrimaryContainer))

@@ -77,7 +77,7 @@ fun Drive.backups(uri:Uri?,remove:Boolean=false) {
     for(dir in dirs) {
         val token=rootToken(dir)
         secrets.put(token,dir)
-        val work=PeriodicWorkRequestBuilder<Backup>(24,TimeUnit.HOURS)
+        val work=PeriodicWorkRequestBuilder<Backup>(interval().toLong(),TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).setRequiresCharging(secrets.read("charging")=="yes").build())
             .setInputData(workDataOf("owner" to td.owner,"root" to token)).addTag("files").build()
         wm.enqueueUniquePeriodicWork(token,ExistingPeriodicWorkPolicy.UPDATE,work)

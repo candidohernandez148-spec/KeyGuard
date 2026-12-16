@@ -9,13 +9,12 @@ class GalleryRulesTest {
         assertTrue(GalleryRules.media("video/mp4"))
         assertFalse(GalleryRules.media("application/pdf"))
     }
-    @Test fun neverRemoveIfMismatchOrTrash() {
-        assertTrue(GalleryRules.mayRemove("a","a","a",false))
-        assertFalse(GalleryRules.mayRemove("a","a","b",false))
-        assertFalse(GalleryRules.mayRemove("b","a","a",false))
-        assertFalse(GalleryRules.mayRemove("a","b","a",false))
-        assertFalse(GalleryRules.mayRemove("a","a","a",true))
-        assertFalse(GalleryRules.mayRemove("","","",false))
+    @Test fun destinationRetention() {
+        assertFalse(GalleryRules.expired(1,1+GalleryRules.retention,60))
+        assertTrue(GalleryRules.expired(1,1+2*GalleryRules.retention,60))
+        assertEquals(30,CloudRemoval.daysLeft(1,1+GalleryRules.retention,60))
+        assertEquals(30,GalleryRules.days(-1))
+        assertTrue(CloudRemoval.confirmation(5,0,60).contains("60 días"))
     }
     @Test fun trashBoundaries() {
         val start=10000L

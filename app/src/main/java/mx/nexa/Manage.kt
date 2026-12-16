@@ -44,6 +44,7 @@ fun ControlPanel(app:Drive,close:()->Unit) {
     val store=app.secrets
     val v=app.vault
     val report by v.report.collectAsState()
+    var updating by remember { mutableStateOf(false) }
     var releaseInfo by remember {mutableStateOf("")}
     val scope=rememberCoroutineScope()
     val error by app.td.error.collectAsState()
@@ -135,6 +136,17 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                         }
                     }) {Text("Buscar actualizaciones")}
                     if(releaseInfo.isNotEmpty()) Text(releaseInfo)
+                    if(releaseInfo.contains("disponible. Revisa")) OutlinedButton(enabled=!updating,onClick={
+                        updating=true
+                        scope.launch {
+                            try {
+                                val install=withContext(Dispatchers.IO) { SignedUpdate.prepare(app) }
+                                app.startActivity(install)
+                            } catch(e:CancellationException) { throw e }
+                            catch(_:Exception) { releaseInfo="No se pudo descargar o validar la actualización. Se conserva la versión instalada." }
+                            finally { updating=false }
+                        }
+                    }) {Text(if(updating) "Verificando…" else "Descargar y abrir instalador")}
                     TextButton(onClick={runCatching { app.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(ReleaseCheck.page)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         .onFailure {message="No se encontró un navegador"} }) {Text("Consultar versiones en GitHub")}
                     Spacer(Modifier.height(22.dp))

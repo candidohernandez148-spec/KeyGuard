@@ -51,7 +51,7 @@ fun StreamVideo(vault:Vault,entry:Entry) {
     }
     LaunchedEffect(playing) {while(playing) { position=player.currentPosition.toFloat();delay(400) }}
     Column(horizontalAlignment=Alignment.CenterHorizontally) {
-        if(failed) Text("No se pudo reproducir. Guarda una copia desde Archivos.",color=androidx.compose.ui.graphics.Color.White)
+        if(failed) Text("No se pudo reproducir. Guarda una copia desde Nube.",color=androidx.compose.ui.graphics.Color.White)
         else {
             AndroidView(factory={ context-> SurfaceView(context).apply {
                 holder.addCallback(object:SurfaceHolder.Callback {

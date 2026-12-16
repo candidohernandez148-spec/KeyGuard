@@ -68,7 +68,10 @@ class Main:FragmentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             val dark=isSystemInDarkTheme()
-            val scheme=if(dark) darkColorScheme(
+            val scheme=if(android.os.Build.VERSION.SDK_INT>=31) {
+                if(dark) dynamicDarkColorScheme(this@Main).copy(surface=Color.Black,background=Color.Black)
+                else dynamicLightColorScheme(this@Main)
+            } else if(dark) darkColorScheme(
                 primary=Color(0xFFA8C7FA),onPrimary=Color(0xFF062E6F),surface=Color.Black,background=Color.Black,
                 onSurface=Color(0xFFE3E3E3),onSurfaceVariant=Color(0xFFC4C7C5),surfaceContainer=Color(0xFF16181C),
                 surfaceVariant=Color(0xFF292C32),primaryContainer=Color(0xFF084288),onPrimaryContainer=Color(0xFFD3E3FD))
@@ -163,6 +166,8 @@ class Main:FragmentActivity() {
         var editing by remember { mutableStateOf<Entry?>(null) }
         var rename by remember { mutableStateOf("") }
         var move by remember { mutableStateOf("") }
+        var interval by remember { mutableIntStateOf(app.interval()) }
+        var period by remember { mutableIntStateOf(app.vault.retentionDays()) }
         var cameraEnabled by remember { mutableStateOf(app.secrets.read("camera")=="yes") }
         var wifi by remember { mutableStateOf(app.secrets.read("wifi")!="no") }
         var chooseAlbums by remember { mutableStateOf(false) }
@@ -230,7 +235,7 @@ class Main:FragmentActivity() {
             }
         }
         var sort by remember { mutableIntStateOf(0) }
-        val tabs=listOf("Archivos","Transferencias","Ajustes","Fotos","Colecciones","Buscar")
+        val tabs=listOf("Nube","Transferencias","Ajustes","Fotos","Colecciones","Buscar")
         val switchTab:(Int)->Unit={ tab=it;show=false;invite="" }
         val timelineState=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         Column(Modifier.fillMaxSize()) {
@@ -255,6 +260,11 @@ class Main:FragmentActivity() {
                                 }
                                 Button(enabled=!bin,onClick={picker.launch(arrayOf("*/*"))}){Text("+ Subir")}
                             }
+                        }
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick={panel=true}) {Text("Almacenamiento")}
+                            TextButton(onClick={tab=1}) {Text("Transferencias")}
+                            TextButton(onClick={tab=2}) {Text("Respaldo")}
                         }
                         Field("Buscar archivos",search){search=it}
                         Field("Carpeta de destino · vacía para ver todo",folder){folder=it}
@@ -283,7 +293,7 @@ class Main:FragmentActivity() {
                                         editing=e;rename=e.name;move=e.folder
                                     }.padding(vertical=12.dp)) {
                                         Text(e.name,fontWeight=FontWeight.Medium,maxLines=2)
-                                        if(bin) Text("${CloudRemoval.daysLeft(e.trashed,System.currentTimeMillis())} días restantes",fontSize=12.sp)
+                                        if(bin) Text("${CloudRemoval.daysLeft(e.trashed,System.currentTimeMillis(),e.trashDays)} días restantes",fontSize=12.sp)
                                         Text(Formatter.formatShortFileSize(this@Main,e.size)+" · "+e.folder.ifBlank{"Raíz"}+
                                             (if((sizes[e.hash]?:0)>1) " · Duplicado" else ""),fontSize=12.sp)
                                     }
@@ -342,8 +352,23 @@ class Main:FragmentActivity() {
                     else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Button(onClick={panel=true},modifier=Modifier.fillMaxWidth()){Text("Almacenamiento y recuperación")}
                         Text(app.network.state.collectAsState().value,fontSize=13.sp)
+                        Text("Papelera de Telegram",fontWeight=FontWeight.Bold)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            for(days in listOf(30,60)) FilterChip(period==days,{
+                                app.secrets.put("trash-days",days.toString());period=days
+                            },{Text("$days días")},enabled=!busy)
+                        }
+                        Text("Solo para nuevas eliminaciones. Los originales del teléfono se conservan.",fontSize=13.sp)
+                        Text("Frecuencia de respaldo",fontWeight=FontWeight.Bold)
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            for(hours in listOf(1,6,12,24)) FilterChip(interval==hours,{
+                                app.secrets.put("interval",hours.toString());interval=hours
+                                if(cameraEnabled) app.camera(true,wifi)
+                                roots.firstOrNull()?.let { app.backups(Uri.parse(it)) }
+                            },{Text("$hours h")},enabled=!busy)
+                        }
                         Text("Respaldo de fotos y videos",fontWeight=FontWeight.Bold)
-                        Text(if(cameraEnabled) "$albumCount carpetas · Cada 6 horas según Android"+(if(wifi) " · Solo Wi-Fi" else "") else "Selecciona los álbumes del teléfono para respaldarlos.",fontSize=13.sp)
+                        Text(if(cameraEnabled) "$albumCount carpetas · Cada $interval h según Android"+(if(wifi) " · Solo Wi-Fi" else "") else "Selecciona los álbumes del teléfono para respaldarlos.",fontSize=13.sp)
                         Button(enabled=!busy,onClick={chooseAlbums=true}) { Text("Elegir carpetas") }
                         if(cameraEnabled) TextButton(enabled=!busy,onClick={
                             app.camera(false,wifi);cameraEnabled=false;albumCount=0
@@ -376,7 +401,7 @@ class Main:FragmentActivity() {
                             }){Text(loc.name,maxLines=2)}
                         }
                         Text("Otras carpetas",fontWeight=FontWeight.Bold)
-                        Text("Respaldo diario de todos los archivos directamente dentro de cada carpeta, sin subcarpetas. Evita repetir los álbumes seleccionados arriba.",fontSize=13.sp)
+                        Text("Respaldo periódico de todos los archivos directamente dentro de cada carpeta, sin subcarpetas. Evita repetir los álbumes seleccionados arriba.",fontSize=13.sp)
                         roots.forEach { dir ->
                             Row(verticalAlignment=Alignment.CenterVertically) {
                                 Text(android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(dir)),Modifier.weight(1f))
@@ -394,7 +419,7 @@ class Main:FragmentActivity() {
                         }){Text(if(pin) "Desactivar biometría" else "Activar biometría")}
                         OutlinedButton(onClick={show=!show}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.4.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.5.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={logout=true}){Text("Cerrar sesión y borrar datos locales")}
                     }
                 }
@@ -419,7 +444,7 @@ class Main:FragmentActivity() {
         }
         if(logout || pending!=null) AlertDialog(onDismissRequest={logout=false;pending=null},
             title={Text(if(logout) "¿Guardaste tu clave?" else if(bin) "¿Eliminar definitivamente?" else "¿Eliminar de la nube?")},
-            text={Text(if(logout) "Se borrarán tus credenciales, sesión e índice local. Necesitarás tu clave para restaurar." else if(bin) "Se eliminará ${pending?.name} y sus bloques del destino. Es irreversible." else "Se moverá ${pending?.name} a la papelera de NexaDrive durante 30 días. El teléfono se conserva sin cambios. Comprueba que tienes una copia local antes de continuar.")},
+            text={Text(if(logout) "Se borrarán tus credenciales, sesión e índice local. Necesitarás tu clave para restaurar." else if(bin) "Se eliminará ${pending?.name} y sus bloques del destino. Es irreversible." else "Se moverá ${pending?.name} a la papelera de NexaDrive durante ${app.vault.retentionDays()} días. El teléfono se conserva sin cambios. Comprueba que tienes una copia local antes de continuar.")},
             confirmButton={TextButton(onClick={
                 if(logout) app.signOut() else pending?.let { entry ->
                     if(entry.trashed>0) app.task("Borrar"){ delete(entry) }

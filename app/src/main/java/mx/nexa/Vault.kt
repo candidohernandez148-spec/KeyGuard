@@ -24,6 +24,7 @@ data class Entry(val id:Long,val meta:JSONObject) {
     val date=meta.optLong("date")
     val source=meta.optString("source")
     val privateItem=meta.optBoolean("private")
+    val trashDays=GalleryRules.days(meta.optInt("trashDays",30))
     val trashed=meta.optLong("trash")
     val parts=meta.getJSONArray("parts")
 }
@@ -165,7 +166,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
             if(full || stopped) store.put("watermark-$chat",high.toString())
             if(full) store.put("full-$chat",now.toString())
             if(!full || auto) return
-            for(item in recovered.values.filter { GalleryRules.expired(it.trashed,now) }) {
+            for(item in recovered.values.filter { GalleryRules.expired(it.trashed,now,it.trashDays) }) {
                 checkpoint()
                 delete(item)
             }
@@ -314,8 +315,10 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
             fresh.optString("rev")==e.meta.optString("rev")) { "El archivo cambió. Sincroniza primero." }
         return fresh
     }
+    fun retentionDays()=GalleryRules.days(store.read("trash-days")?.toIntOrNull() ?: 30)
     suspend fun edit(e:Entry,name:String=e.name,folder:String=e.folder,hidden:Boolean=e.privateItem,trash:Long=e.trashed) {
         val meta=current(e)
+        if(trash>0 && e.trashed==0L) meta.put("trashDays",retentionDays())
         meta.put("name",Rules.safeName(name)).put("folder",folder.trim().take(100)).put("private",hidden)
             .put("trash",trash).put("rev",UUID.randomUUID().toString()).put("date",e.date)
         push(meta.toString().toByteArray(),INDEX,e.id)
@@ -379,14 +382,6 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure) {
         }
         if(list.isEmpty()) report.value="La bóveda no tiene archivos activos."
         store.put("audit-${td.owner}",report.value)
-    }
-    suspend fun confirmLocal(e:Entry,item:LocalMedia) {
-        require(e.source==item.stamp && e.size==item.size)
-        val meta=current(e)
-        val remote=stream(e,null)
-        check(GalleryRules.mayRemove(ctx.hashLocal(item.uri),remote,meta.getString("sha"),meta.optLong("trash")!=0L)) {
-            "La copia no coincide. Se conserva el original."
-        }
     }
     suspend fun preview(e:Entry,file:File) {
         current(e)

@@ -38,3 +38,60 @@ object ReleaseCheck {
         } finally { connection.disconnect() }
     }
 }
+
+object SignedUpdate {
+    private const val root="https://github.com/candidohernandez148-spec/NexaDrive/releases/download/"
+    private fun stream(url:String,limit:Long,output:java.io.OutputStream) {
+        val c=URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout=15000
+            c.readTimeout=30000
+            check(c.responseCode==200 && c.url.protocol=="https")
+            c.inputStream.use { input ->
+                val buf=ByteArray(65536)
+                var total=0L
+                while(true) {
+                    val n=input.read(buf)
+                    if(n<0) break
+                    total+=n
+                    check(total<=limit)
+                    output.write(buf,0,n)
+                }
+            }
+        } finally { c.disconnect() }
+    }
+
+    @Suppress("DEPRECATION")
+    fun prepare(app:Drive):android.content.Intent {
+        val pm=app.packageManager
+        val flags=android.content.pm.PackageManager.GET_SIGNATURES
+        val installed=pm.getPackageInfo(app.packageName,flags)
+        val raw=java.io.ByteArrayOutputStream()
+        stream("https://api.github.com/repos/candidohernandez148-spec/NexaDrive/releases/latest",1048576,raw)
+        val tag=JSONObject(raw.toString("UTF-8")).getString("tag_name")
+        require(tag.matches(Regex("v[0-9]+[.][0-9]+[.][0-9]+")))
+        check(ReleaseCheck.newer(installed.versionName.orEmpty(),tag))
+        val url=root+tag+"/NexaDrive-arm64.apk"
+        val sum=java.io.ByteArrayOutputStream()
+        stream(url+".sha256",512,sum)
+        val hash=sum.toString("UTF-8").trim().substringBefore(" ")
+        require(hash.matches(Regex("[a-f0-9]{64}")))
+        val dir=java.io.File(app.cacheDir,"updates").apply { mkdirs() }
+        val apk=java.io.File(dir,"$hash.apk")
+        val temp=java.io.File.createTempFile("download-",".apk",dir)
+        try {
+            val digest=java.security.MessageDigest.getInstance("SHA-256")
+            java.security.DigestOutputStream(temp.outputStream(),digest).use { stream(url,160L*1048576,it) }
+            check(hash==digest.digest().joinToString("") { "%02x".format(it) })
+            val next=requireNotNull(pm.getPackageArchiveInfo(temp.path,flags))
+            check(next.packageName==app.packageName && next.versionName==tag.drop(1) && next.versionCode>installed.versionCode)
+            val signer=requireNotNull(installed.signatures?.singleOrNull())
+            check(next.signatures?.singleOrNull()==signer)
+            check(temp.renameTo(apk))
+        } finally { temp.delete() }
+        val uri=androidx.core.content.FileProvider.getUriForFile(app,app.packageName+".updates",apk)
+        return android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(uri,"application/vnd.android.package-archive")
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+}

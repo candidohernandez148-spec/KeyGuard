@@ -1,12 +1,8 @@
 package mx.nexa
 
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.provider.MediaStore
 import androidx.activity.compose.*
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -80,18 +76,19 @@ private fun PhotoTile(tile:Tile,app:Drive,selected:Boolean,click:()->Unit,hold:(
             Symbol(if(tile.video) Mark.Play else Mark.Photos,sizeDp=26,tint=colors.onSurfaceVariant)
             Text(tile.name,maxLines=1,fontSize=11.sp,overflow=TextOverflow.Ellipsis)
         }
-        if(!cover && (tile.video || star || tile.cloud!=null)) {
+        if(!cover) {
             Box(Modifier.fillMaxWidth().height(36.dp).align(Alignment.BottomCenter)
                 .background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(alpha=.42f)))))
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(7.dp),verticalAlignment=Alignment.CenterVertically) {
                 if(star) Symbol(Mark.Heart,"Favorito",16,Color.White,true)
                 Spacer(Modifier.weight(1f))
                 if(tile.cloud!=null) Symbol(Mark.Cloud,"En la nube",16,Color.White,true)
+                else Text("Sin copia",color=Color.White,fontSize=10.sp)
                 if(tile.video) Symbol(Mark.Play,"Video",17,Color.White)
             }
         }
         if(tile.cloud!=null && tile.cloud.trashed>0) {
-            val days=CloudRemoval.daysLeft(tile.cloud.trashed,System.currentTimeMillis())
+            val days=CloudRemoval.daysLeft(tile.cloud.trashed,System.currentTimeMillis(),tile.cloud.trashDays)
             Text("$days días",Modifier.align(Alignment.TopEnd).padding(4.dp)
                 .background(Color.Black.copy(alpha=.72f),RoundedCornerShape(8.dp)).padding(horizontal=5.dp),
                 fontSize=11.sp,color=Color.White)
@@ -239,9 +236,6 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     var allowed by remember { mutableStateOf(context.canReadGallery()) }
     var fullAccess by remember { mutableStateOf(context.fullGalleryAccess()) }
     val permission=rememberLauncherForActivityResult(RequestMultiplePermissions()) { refresh++ }
-    val deleteLocal=rememberLauncherForActivityResult(StartIntentSenderForResult()) {
-        if(it.resultCode==Activity.RESULT_OK) refresh++
-    }
     LaunchedEffect(refresh) {
         allowed=context.canReadGallery()
         fullAccess=context.fullGalleryAccess()
@@ -265,18 +259,10 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     var input by remember { mutableStateOf("") }
     var privateOpen by remember { mutableStateOf(false) }
     val owner=app.td.owner
-    var autoTags by remember { mutableStateOf(false) }
-    var tags by remember { mutableStateOf(mapOf<String,String>()) }
     var coverVersion by remember { mutableIntStateOf(0) }
     val covers=remember(owner,entries,coverVersion) {
         val map=org.json.JSONObject(app.secrets.read("covers-$owner") ?: "{}")
         map.keys().asSequence().associateWith {map.getString(it)}
-    }
-    LaunchedEffect(searching,collections,local,busy) {
-        if((searching || collections) && !busy) tags=withContext(Dispatchers.IO) {
-            val keys=app.secrets.keys("labels-").toHashSet()
-            local.filter { "labels-"+it.stamp in keys }.associate { it.stamp to app.secrets.read("labels-"+it.stamp).orEmpty() }
-        }
     }
     DisposableEffect(context) {
         val life=(context as? LifecycleOwner)?.lifecycle
@@ -300,7 +286,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             .sortedByDescending { it.date }
     }
     val visible=remember(combined,section,stars,privateOpen,todayKey()) {
-        val duplicates=entries.groupingBy { it.hash }.eachCount()
+        val duplicates=if(section=="Duplicados") entries.filter { !it.privateItem && it.trashed==0L }.groupingBy { it.hash }.eachCount() else emptyMap()
         combined.filter { t->
             val e=t.cloud
             when(section) {
@@ -321,44 +307,33 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     val today=LocalDate.now()
     val zone=ZoneId.systemDefault()
     fun label(tile:Tile)=if(tile.date<=0L) "Sin fecha" else PhotoLabels.day(Instant.ofEpochMilli(tile.date).atZone(zone).toLocalDate(),today)
-    val terms=remember(visible,searching,today,tags) {
+    val terms=remember(visible,searching,today) {
         if(!searching) emptyMap() else {
             val dateFormat=DateTimeFormatter.ofPattern("EEEE d MMMM yyyy",Locale.forLanguageTag("es-MX"))
             visible.associate { t ->
                 val date=if(t.date>0) dateFormat.format(Instant.ofEpochMilli(t.date).atZone(zone)) else ""
-                t.key to PhotoLabels.normalize("${t.name} ${t.album} ${label(t)} $date ${tags[t.local?.stamp].orEmpty()} "+if(t.video) "video" else "foto")
+                t.key to PhotoLabels.normalize("${t.name} ${t.album} ${label(t)} $date "+if(t.video) "video" else "foto")
             }
         }
     }
-    val smart=remember(visible,tags,collections) {
-        if(!collections) emptyMap() else {
-            val map=linkedMapOf<String,MutableList<Tile>>()
-            visible.forEach { tile ->
-                tags[tile.local?.stamp].orEmpty().split(' ').filter { it.isNotBlank() }.distinct().forEach { tag ->
-                    map.getOrPut(tag) { mutableListOf() }.add(tile)
-                }
-            }
-            map.filterValues { it.size>=2 }
-        }
-    }
-    var smartTag by remember(section) { mutableStateOf("") }
-    val tiles=remember(visible,album,query,terms,smart,smartTag) {
+    val tiles=remember(visible,album,query,terms) {
         val needle=PhotoLabels.normalize(query)
-        if(smartTag.isNotBlank()) smart[smartTag].orEmpty() else visible.filter { (album.isEmpty() || it.album==album) &&
+        visible.filter { (album.isEmpty() || it.album==album) &&
             (needle.isEmpty() || PhotoLabels.match(needle,terms[it.key].orEmpty())) }
     }
-    val selected=tiles.filter { it.key in chosen }
+    val byKey=remember(tiles) { tiles.associateBy { it.key } }
+    val selected=remember(byKey,chosen) { chosen.mapNotNull { byKey[it] } }
     val remote=selected.mapNotNull { it.cloud }
     val timelineScope=rememberCoroutineScope()
     val groups=remember(tiles,today) { tiles.groupBy { label(it) } }
     val bin=section=="Papelera"
     val home=if(collections) "Álbumes" else "Todo"
-    val albumList=collections && section==home && album.isEmpty() && smartTag.isEmpty()
-    fun reset() { smartTag="";album="";section=home;privateOpen=false;query="";chosen=emptySet() }
-    BackHandler(chosen.isNotEmpty() || smartTag.isNotEmpty() || album.isNotEmpty() || section!=home || query.isNotEmpty()) {
+    val albumList=collections && section==home && album.isEmpty()
+    fun reset() { album="";section=home;privateOpen=false;query="";chosen=emptySet() }
+    BackHandler(chosen.isNotEmpty() || album.isNotEmpty() || section!=home || query.isNotEmpty()) {
         if(chosen.isNotEmpty()) chosen=emptySet() else reset()
     }
-    LaunchedEffect(section,album,smartTag,query) {
+    LaunchedEffect(section,album,query) {
         if(collections || searching || section!=home) state.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize()) {
@@ -381,21 +356,18 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                 Text(if(allowed) "Acceso parcial · Ampliar selección" else "Mostrar fotos y videos del teléfono")
             }
         }
-        if(bin) Text("Se eliminan tras 30 días al sincronizar.",Modifier.padding(horizontal=16.dp),fontSize=13.sp)
+        if(bin) Text("Solo Telegram · Los días restantes aparecen en cada copia.",Modifier.padding(horizontal=16.dp),fontSize=13.sp)
         if(selected.isEmpty()) {
             if(collections && !albumList || !collections && !searching && section!=home) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick={reset()}) {Symbol(Mark.Back,"Volver")}
-                    Text(smartTag.ifEmpty {album.ifEmpty { section }},fontSize=18.sp,fontWeight=FontWeight.Medium)
+                    Text(album.ifEmpty { section },fontSize=18.sp,fontWeight=FontWeight.Medium)
                 }
             }
         } else {
             Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={chosen=emptySet()}){Symbol(Mark.Close,"Cancelar selección")}
                 Text(selected.size.toString(),Modifier.padding(end=12.dp),fontWeight=FontWeight.SemiBold)
-                if(!bin && section!="Privada" && selected.all { it.local?.mime?.startsWith("image/")==true }) {
-                    TextButton(enabled=!busy,onClick={autoTags=true}) {Text("Etiquetar")}
-                }
                 if(collections && album.isNotEmpty() && selected.size==1) {
                     TextButton(onClick={
                         val map=org.json.JSONObject(app.secrets.read("covers-$owner") ?: "{}")
@@ -424,8 +396,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                         bin -> listOf("Restaurar","Eliminar definitivamente")
                         section=="Privada" -> listOf("Sacar de privada")
                         else -> listOf("Álbum","Favorito","Privada")+
-                            (if(selected.size==1) listOf("Renombrar") else emptyList())+
-                            (if(Build.VERSION.SDK_INT>=30 && selected.all { it.local!=null } && selected.size<=100) listOf("Liberar espacio") else emptyList())
+                            (if(selected.size==1) listOf("Renombrar") else emptyList())
                     }
                     operations.forEach { label->
                         TextButton(onClick={
@@ -450,16 +421,6 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                         Row(Modifier.heightIn(min=64.dp).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
                             Symbol(mark,sizeDp=22,tint=MaterialTheme.colorScheme.primary)
                             Text(title,Modifier.padding(start=10.dp),fontSize=14.sp,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-                if(smart.isNotEmpty()) item(span={GridItemSpan(maxLineSpan)}) {
-                    Column {
-                        Text("Por etiquetas",fontSize=18.sp,fontWeight=FontWeight.Medium)
-                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            smart.entries.sortedByDescending { it.value.size }.take(30).forEach { (tag,media)->
-                                AssistChip(onClick={smartTag=tag},label={Text("$tag · ${media.size}")})
-                            }
                         }
                     }
                 }
@@ -503,7 +464,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                         point.x>=cell.offset.x && point.x<cell.offset.x+cell.size.width &&
                         point.y>=cell.offset.y && point.y<cell.offset.y+cell.size.height
                     }?.key as? String
-                    if(hit!=null && hit!=last && !hit.startsWith("date-") && tiles.any {it.key==hit}) {
+                    if(hit!=null && hit!=last && !hit.startsWith("date-") && hit in byKey) {
                         chosen=chosen+hit
                         last=hit
                     }
@@ -599,27 +560,24 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             ) { viewer=null }
         }
     }
-    if(autoTags) AlertDialog(onDismissRequest={autoTags=false},
-        title={Text("Etiquetar fotos propias")},text={Text("Procesa solo tus fotos locales seleccionadas con el modelo del teléfono. Guarda las etiquetas cifradas para Buscar, sin subirlas a Telegram.")},
-        confirmButton={TextButton(onClick={
-            val items=selected.mapNotNull { it.local }
-            autoTags=false
-            chosen=emptySet()
-            app.task("Etiquetar"){ app.classify(items) }
-        }) { Text("Procesar") }},dismissButton={TextButton(onClick={autoTags=false}){Text("Cancelar")}})
+    var confirmation by remember(action) { mutableStateOf("") }
     if(action.isNotEmpty()) {
         val affected=if(action==CloudRemoval.action) selected.filter { it.cloud!=null } else selected
+        val guarded=action in listOf(CloudRemoval.action,"Eliminar definitivamente") && affected.size>=5
         val editing=action=="Renombrar" || action=="Álbum"
         AlertDialog(onDismissRequest={action=""},title={Text("$action · ${affected.size}")},text={
+            Column {
             if(editing) OutlinedTextField(input,{input=it.take(100)},singleLine=true,label={Text(if(action=="Álbum") "Nombre del álbum" else "Nuevo nombre")})
             else Text(when(action) {
-                "Liberar espacio" -> "Espacio estimado: ${android.text.format.Formatter.formatFileSize(context,affected.sumOf { it.local?.size ?: 0L })}. Se volverán a leer y verificar los bloques. Android te pedirá permiso para borrar solo los originales seleccionados del teléfono."
                 "Privada" -> "Se ocultará la copia en NexaDrive y se pedirá biometría. El original sigue en la galería de Samsung."
-                CloudRemoval.action -> CloudRemoval.confirmation(affected.size,affected.count { it.local==null })
+                CloudRemoval.action -> CloudRemoval.confirmation(affected.size,affected.count { it.local==null },app.vault.retentionDays())
                 "Eliminar definitivamente" -> "Se borrarán los bloques de Telegram. Es irreversible."
                 else -> "¿Aplicar a la selección?"
             })
-        },confirmButton={TextButton(enabled=!busy && affected.isNotEmpty() && (!editing || input.isNotBlank()),onClick={
+            if(guarded) OutlinedTextField(confirmation,{ confirmation=it.take(6) },singleLine=true,
+                label={Text("Escribe ${affected.size} para confirmar")})
+            }
+        },confirmButton={TextButton(enabled=(!guarded || confirmation==affected.size.toString()) && !busy && affected.isNotEmpty() && (!editing || input.isNotBlank()),onClick={
             val operation=action
             val name=input.trim()
             val target=affected.toList()
@@ -630,7 +588,6 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                 for(tile in target) {
                     val e=requireNotNull(tile.cloud)
                     when(operation) {
-                        "Liberar espacio" -> confirmLocal(e,requireNotNull(tile.local))
                         "Favorito" -> star(e)
                         "Privada" -> edit(e,hidden=true)
                         "Sacar de privada" -> edit(e,hidden=false)
@@ -640,12 +597,6 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                         "Restaurar" -> edit(e,trash=0L)
                         "Eliminar definitivamente" -> delete(e)
                     }
-                }
-                if(operation=="Liberar espacio" && Build.VERSION.SDK_INT>=30) {
-                    check(context.canReadGallery())
-                    check(target.all { row -> entries.any { it.id==row.cloud?.id && it.trashed==0L } })
-                    val request=MediaStore.createDeleteRequest(ctx.contentResolver,target.map { requireNotNull(it.local).uri })
-                    withContext(Dispatchers.Main) { deleteLocal.launch(IntentSenderRequest.Builder(request.intentSender).build()) }
                 }
             }
         }){Text(if(action==CloudRemoval.action) "Mover a papelera" else "Confirmar")}},dismissButton={TextButton(onClick={action=""}){Text("Cancelar")}})
