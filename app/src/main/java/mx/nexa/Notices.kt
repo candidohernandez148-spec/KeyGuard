@@ -34,7 +34,7 @@ class ReleaseAlert(ctx:Context,p:WorkerParameters):CoroutineWorker(ctx,p) {
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra("updates",true),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 nm.notify(600,Notification.Builder(app,"updates").setSmallIcon(android.R.drawable.stat_sys_download_done)
-                    .setContentTitle("NexaDrive").setContentText(result).setContentIntent(intent).setAutoCancel(true).build())
+                    .setGroup("nexa.updates").setContentTitle("NexaDrive").setContentText(result).setContentIntent(intent).setAutoCancel(true).build())
                 app.secrets.put("alert-last",result)
             }
             Result.success()

@@ -130,6 +130,7 @@ class CameraWorker(ctx:Context,p:androidx.work.WorkerParameters):androidx.work.C
                 }
             }
             app.secrets.put(app.vault.scopeName("last-backup"),System.currentTimeMillis().toString())
+            app.vault.report.value="Respaldo revisado · ${pending.size} elementos procesados"
             Result.success()
         } catch(e:Exception) {
             if(e is CancellationException && e !is TimeoutCancellationException) throw e

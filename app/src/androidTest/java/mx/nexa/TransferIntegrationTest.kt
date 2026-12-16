@@ -192,6 +192,24 @@ class TransferIntegrationTest {
                 Assert.assertFalse(GalleryRules.expired(1L,Long.MAX_VALUE,0))
                 Assert.assertFalse(GalleryRules.expired(1L,89L*86400000L,90))
                 Assert.assertTrue(GalleryRules.expired(1L,91L*86400000L,90))
+                secrets.put("lanes","1")
+                val large=File(root,"adaptive.bin")
+                large.outputStream().use { out ->
+                    val buf=ByteArray(65536) { it.toByte() }
+                    repeat(257) { out.write(buf) }
+                }
+                other.upload(Uri.fromFile(large),"adaptive")
+                val adaptive=other.entries.value.single()
+                Assert.assertEquals(4194304,adaptive.chunk)
+                Assert.assertEquals(5,adaptive.parts.length())
+                val source=VaultSource(other,adaptive)
+                try {
+                    val result=ByteArray(8)
+                    Assert.assertEquals(8,source.readAt(4194307L,result,0,8))
+                    Assert.assertEquals(3,result[0].toInt())
+                } finally {source.close()}
+                Assert.assertEquals(8388608,Entry(700,JSONObject(adaptive.meta.toString()).apply {remove("chunk")}).chunk)
+                other.save(emptyList())
             }
         } finally {
             root.deleteRecursively()

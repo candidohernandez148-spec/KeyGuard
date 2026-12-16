@@ -1,10 +1,10 @@
-# NexaDrive 0.7.2
+# NexaDrive 0.8.0
 
 Galería y archivos cifrados para Android ARM64 desde Android 8. La app utiliza la API de Telegram mediante TDLib oficial. Es independiente de Telegram. El mecanismo de almacenamiento usa documentos de Mensajes guardados o de un canal privado propio, sin servidor intermediario.
 
 ## Instalación y traslado desde las versiones de prueba
 
-Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.7.2 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
+Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.8.0 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
 
 1. Obtén las credenciales de aplicación en https://my.telegram.org/apps y configura el API ID y el hash en el teléfono. Nunca publiques claves, invitaciones ni códigos.
 2. Inicia sesión con una cuenta de Telegram existente. Copia la clave de la bóveda a un lugar seguro fuera del dispositivo. Si no existe un vínculo y ya tienes una clave, usa «Recuperar archivos».
@@ -15,14 +15,14 @@ Usa el APK Release firmado. La descarga automática de Actions incluye el APK **
 
 En Fotos concede acceso a las fotos y videos que quieras ver. Mantén pulsada una miniatura para iniciar la selección. Toca otras miniaturas y elige Respaldar. La nube indica una entrada en el índice del destino seleccionado, no una comprobación en tiempo real de disponibilidad. Las miniaturas nuevas se incluyen dentro del manifiesto cifrado en dispositivos compatibles desde Android 10. Los archivos antiguos sin miniatura se representan por su nombre.
 
-En Colecciones se agrupan los medios por álbum, favoritos, hash duplicado, privada y papelera. Las acciones de organización aplican a copias de la nube. Para mover o renombrar un documento toca el nombre en Nube. Telegram debe permitir editar el mensaje del índice. La papelera se purga después de 30 o 60 días en la próxima sincronización completa sin errores de índices. Los borrados manuales definitivos no se pueden deshacer.
+En Colecciones se agrupan los medios por álbum, favoritos, hash duplicado, privada y papelera. Las acciones de organización aplican a copias de la nube. Para mover o renombrar un documento toca el nombre en Nube. Telegram debe permitir editar el mensaje del índice. La papelera se purga después del plazo elegido, salvo si se elige Sin límite, en la próxima sincronización completa sin errores de índices. Los borrados manuales definitivos no se pueden deshacer.
 
 En el avatar N → Ajustes → Elegir carpetas puedes marcar varios álbumes o todos los visibles. La selección se guarda por volumen y ruta. Las carpetas creadas después requieren volver a seleccionarlas. Al actualizar, se mantiene el alcance anterior de Camera hasta que elijas otras carpetas. Para ver todas las fotos, concede el acceso completo en Permisos de Android. Los álbumes locales se muestran incluso sin activar respaldos. Android programa el trabajo aproximadamente cada 1, 6, 12 o 24 horas desde la hora elegida según batería, red y permisos. La opción Wi-Fi requiere conexión sin límite de datos. La opción Otras carpetas acepta varias ubicaciones y usa la frecuencia elegida al programarse y excluye subcarpetas. El acceso parcial en Android limita los elementos disponibles. Desactiva los respaldos antes de cambiar de destino.
 
 
 ## Privacidad y límites
 
-El contenido se procesa en bloques de 8 MiB con Zstandard y AES-256-GCM en Rust. El índice local se protege con Android Keystore. Los archivos se verifican con SHA-256. Telegram puede observar tamaño, horarios, cantidad de documentos y etiquetas NX1. No edites ni borres esos mensajes fuera de NexaDrive. Las transferencias interrumpidas pueden dejar bloques sin índice. La pausa se aplica entre bloques. Reintentar requiere acceso al documento original.
+El contenido se procesa en bloques de 4 u 8 MiB con compresión Zstandard selectiva y AES-256-GCM en Rust. El índice local se protege con Android Keystore. Los archivos se verifican con SHA-256. Telegram puede observar tamaño, horarios, cantidad de documentos y etiquetas NX1. No edites ni borres esos mensajes fuera de NexaDrive. Las transferencias interrumpidas pueden dejar bloques sin índice. La pausa se aplica entre bloques. Reintentar requiere acceso al documento original.
 
 El visor de video remoto lee y autentica bloques bajo demanda. Las fotos y PDF se reconstruyen en la caché privada antes de abrirlos. El archivo temporal se elimina al cerrar el visor o al siguiente arranque. La sección privada requiere biometría y protege la vista en esta app. No oculta el original del teléfono ni añade una clave independiente. Las exportaciones quedan descifradas en el destino elegido. Es un proyecto experimental sin auditoría de seguridad.
 
@@ -51,9 +51,9 @@ Colecciones reúne álbumes, favoritos, papelera, carpeta privada y duplicados. 
 
 En Fotos mantén pulsada una foto con copia, selecciona las demás y pulsa Eliminar de la nube. También puedes tocar el icono de papelera del visor o de Nube. La confirmación solo afecta a las entradas del destino de Telegram. No borra el original del teléfono ni descarga automáticamente los elementos sin copia local. Si no tienes una copia local y la necesitas, pulsa Guardar en la pestaña Nube antes de confirmar.
 
-En Colecciones → Papelera o Nube → Papelera puedes restaurar la copia o eliminarla definitivamente. El índice y los bloques cifrados siguen en Telegram mientras están en la papelera. Los elementos vencidos se eliminan al completar una sincronización después de 30 o 60 días. Los elementos privados deben sacarse primero de la sección privada.
+En Colecciones → Papelera o Nube → Papelera puedes restaurar la copia o eliminarla definitivamente. El índice y los bloques cifrados siguen en Telegram mientras están en la papelera. Los elementos vencidos se eliminan al completar una sincronización después del plazo elegido, salvo si se elige Sin límite. Los elementos privados deben sacarse primero de la sección privada.
 
-El dispositivo recuerda, con almacenamiento cifrado local y por destino, qué contenido no debe respaldarse automáticamente de nuevo. La exclusión se compara por tamaño y SHA-256. También puede afectar a copias idénticas. No se comparte automáticamente con otras instalaciones y se pierde al borrar los datos o cerrar sesión. Para volver a subir un archivo tras el borrado definitivo, selecciónalo manualmente.
+El dispositivo recuerda, con almacenamiento cifrado local y por destino, qué contenido no debe respaldarse automáticamente de nuevo. La exclusión se compara por tamaño y SHA-256. También puede afectar a copias idénticas. Desde 0.8.0 una eliminación definitiva conserva en el destino una huella cifrada sin nombre ni contenido para excluir el mismo archivo en otros dispositivos. Para volver a subir un archivo tras el borrado definitivo, selecciónalo manualmente.
 
 ## Novedades de la actualización integral
 
@@ -140,3 +140,18 @@ Al iniciar sesión la aplicación abre el índice local y revisa en segundo plan
 Tras configurar la API personal, introduce tu teléfono. Para México puedes escribir los diez dígitos nacionales. Para otros países incluye + y el prefijo internacional. Comprueba el número y solicita el código una sola vez.
 
 NexaDrive presenta el método de entrega que comunica TDLib. Si indica Telegram, abre el chat de servicio en una sesión ya iniciada. Telegram elige si ofrece un segundo método y cuánto debes esperar. El reenvío es manual. Las verificaciones por correo y contraseña en dos pasos se muestran si se solicitan. No se leen SMS ni se guardan los códigos o contraseñas en las preferencias de NexaDrive. La clave de recuperación de archivos es independiente del código temporal de acceso.
+
+
+## Guía de la versión 0.8.0
+
+Actualiza todos tus dispositivos antes de usar 90 días o Sin límite. Las versiones antiguas pueden interpretar plazos desconocidos como 30 días. Los cambios de plazo solo afectan a nuevas eliminaciones. Vaciar papelera actúa sobre todas las entradas de la papelera del destino activo, incluso si hay un filtro, y pide escribir la cantidad. Nunca elimina originales del teléfono.
+
+El respaldo automático comprueba el índice y las exclusiones del destino antes de procesar el lote. Las nuevas eliminaciones definitivas dejan un registro NX1/excluded con cuenta, destino, fecha, tamaño y SHA-256 cifrados. Si borras ese registro desde Telegram, una instalación nueva puede volver a subir ese contenido. La protección se aplica por destino tras sincronizar. Una carga manual posterior al borrado puede volver a guardar la foto. No hay bloqueo distribuido para dos cargas exactamente simultáneas.
+
+El indicador alrededor del avatar refleja el avance del lote de fotos o de la transferencia individual. En Almacenamiento y recuperación, Diagnóstico muestra la red, el estado de TDLib, la cola, la verificación y los tiempos guardados. Comprobar destino vuelve a revisar el acceso actual. Índice diario es opcional. Usa una red sin límite y el destino activo. Guarda una instantánea si hay cambios y verifica el manifiesto y la suma SHA-256 de las partes descargadas. Las instantáneas antiguas se conservan. Las portadas de copias en la nube se recuperan si el álbum todavía no tiene portada local.
+
+Mostrar en el selector de Android se activa expresamente en ese mismo panel. Abre NexaDrive y selecciona el destino antes de buscarlo en el selector. El acceso es de solo lectura. Las aplicaciones autorizadas podrán leer el contenido descifrado de las copias elegidas y conservar sus propias copias. El proveedor excluye privados y papelera y queda deshabilitado al activar el bloqueo. La disponibilidad depende del selector de cada aplicación. Los originales se leen en bloques autenticados, sin exportar una copia completa al disco.
+
+En Fotos, toca dos veces para ampliar y otra vez para restablecer. En pantalla completa de video arrastra verticalmente por el borde izquierdo para cambiar el brillo de esa ventana y por el derecho para ajustar el volumen multimedia. HEIC y HEVC dependen de los decodificadores del teléfono. Busca por extensión, tipo MIME o carpeta. Mantén pulsadas una o varias fotos y usa Lugar para asignar una ubicación de búsqueda local cifrada. Deja el campo vacío para quitarla. No se consulta ningún servicio de mapas.
+
+Para archivos nuevos grandes se usan bloques de 4 MiB cuando el motor reduce el paralelismo y de 8 MiB en condiciones normales. Los archivos antiguos conservan su tamaño de bloque original. El motor Rust omite la compresión redundante en bloques reconocidos como formatos ya comprimidos. Se mantienen el cifrado de cada bloque, la caché cifrada, la verificación de archivos completos y los controles de red y carga del sistema.

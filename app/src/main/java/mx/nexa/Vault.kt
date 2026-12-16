@@ -129,6 +129,8 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         val cursorRemoved=store.read(scopeName("exclusion-cursor"))?.toLongOrNull() ?: 0L
         val removed=exclusions()
         var ledgerChanged=false
+        var foundSnapshot=false
+        var covers:JSONObject?=null
         var skipped=0
         val complete=Reliability.scan<JSONObject>(fetch={ cursor ->
             checkpoint()
@@ -145,6 +147,16 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         },id={it.getLong("id")}) visit@{ msg ->
             val id=msg.getLong("id")
             val c=msg.optJSONObject("content") ?: return@visit
+            if(!foundSnapshot && full && c.optJSONObject("caption")?.optString("text")=="NX1/backup2") {
+                foundSnapshot=true
+                try {
+                    val tag="NX1/backup2"
+                    val bytes=td.read(msg,tag)
+                    covers=JSONObject(Engine.transform(secret,bytes,tag.toByteArray(),true).decodeToString()).optJSONObject("covers")
+                } catch(cancel:CancellationException) {throw cancel}
+                  catch(_:Exception) {foundSnapshot=false}
+                return@visit
+            }
             if(c.optJSONObject("caption")?.optString("text")==REMOVED && msg.isNull("sending_state")) {
                 if(id>cursorRemoved) {
                     try {
@@ -199,6 +211,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
             else if(item.trashed==0L && prior!=null && prior.trashed>0) allowAgain(item.hash,item.size)
         }
         save(merged.values.toList())
+        restoreCovers(covers)
         if(complete && skipped==0) {
             val now=System.currentTimeMillis()
             if(full || stopped) {
@@ -434,6 +447,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         verified.value=passed.toSet()
         if(list.isEmpty()) report.value="La bóveda no tiene archivos activos."
         store.put("audit-${td.owner}",report.value)
+        store.put(scopeName("audit-status"),report.value)
     }
     suspend fun preview(e:Entry,file:File) {
         current(e)

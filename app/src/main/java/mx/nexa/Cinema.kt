@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import android.media.AudioManager
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
@@ -50,6 +54,26 @@ class Cinema:ComponentActivity() {
                     }
                     Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
                         if(local!=null) Player(local,mark) else StreamVideo(app.vault,requireNotNull(entry))
+                        if(!compact) {
+                            var feedback by remember { mutableStateOf("") }
+                            val audio=getSystemService(AudioManager::class.java)
+                            val music=AudioManager.STREAM_MUSIC
+                            for(left in listOf(true,false)) Box(Modifier.align(if(left) Alignment.CenterStart else Alignment.CenterEnd)
+                                .fillMaxHeight(.65f).fillMaxWidth(.18f).pointerInput(left) {
+                                    var percent=0f
+                                    detectVerticalDragGestures(onDragStart={
+                                        percent=if(left) window.attributes.screenBrightness.takeIf {it>=0} ?: .5f
+                                            else audio.getStreamVolume(music).toFloat()/audio.getStreamMaxVolume(music).coerceAtLeast(1)
+                                    },onDragEnd={feedback=""},onDragCancel={feedback=""}) { change,dy->
+                                        change.consume()
+                                        percent=(percent-dy/size.height.coerceAtLeast(1)).coerceIn(if(left) .04f else 0f,1f)
+                                        if(left) window.attributes=window.attributes.apply {screenBrightness=percent}
+                                        else runCatching {audio.setStreamVolume(music,(audio.getStreamMaxVolume(music)*percent).roundToInt(),0)}
+                                        feedback=(if(left) "Brillo " else "Volumen ")+(percent*100).roundToInt()+"%"
+                                    }
+                                })
+                            if(feedback.isNotBlank()) Text(feedback,Modifier.background(Color.Black.copy(alpha=.68f)).padding(14.dp),color=Color.White)
+                        }
                     }
                 }
             }

@@ -44,8 +44,8 @@ suspend fun Drive.monitor() {
     }
     val nm=getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(NotificationChannel("transfers","Transferencias",NotificationManager.IMPORTANCE_LOW))
-    combine(vault.busy,vault.paused,vault.meter){ busy,paused,meter->
-        Triple(busy,paused,if(meter!=null && meter.total>0) (100.0*meter.done/meter.total).toInt().coerceIn(0,100) else -1)
+    combine(vault.busy,vault.paused,vault.meter,vault.batch){ busy,paused,meter,batch->
+        Triple(busy,paused,if(batch!=null && batch.total>0) (100.0*batch.done/batch.total).toInt() else if(meter!=null && meter.total>0) (100.0*meter.done/meter.total).toInt().coerceIn(0,100) else -1)
     }.distinctUntilChanged().collect { (busy,paused,percent)->
         if(!busy || !nm.areNotificationsEnabled() || secrets.read("notify-work")!="yes") nm.cancel(701)
         else runCatching {
@@ -54,7 +54,7 @@ suspend fun Drive.monitor() {
             val open=PendingIntent.getActivity(this,701,Intent(this,Main::class.java).putExtra("tab",1).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),flags)
             nm.notify(701,Notification.Builder(this,"transfers").setContentTitle("NexaDrive")
                 .setContentText(if(paused) "Pausa entre bloques" else "Operación en curso")
-                .setSmallIcon(android.R.drawable.stat_sys_download).setOngoing(true).setOnlyAlertOnce(true)
+                .setGroup("nexa.transfers").setSmallIcon(android.R.drawable.stat_sys_download).setOngoing(true).setOnlyAlertOnce(true)
                 .setProgress(100,percent.coerceAtLeast(0),percent<0).setContentIntent(open)
                 .addAction(Notification.Action.Builder(null as Icon?,if(paused) "Reanudar" else "Pausar",toggle).build()).build())
         }
