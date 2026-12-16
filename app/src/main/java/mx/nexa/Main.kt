@@ -162,7 +162,6 @@ class Main:FragmentActivity() {
         var tab by remember { mutableIntStateOf(3) }
         val queueRequested by app.openQueue.collectAsState()
         LaunchedEffect(queueRequested) { if(queueRequested) { tab=1;app.openQueue.value=false } }
-        BackHandler(tab!=3){tab=3;show=false;invite=""}
         var search by remember { mutableStateOf("") }
         var folder by remember { mutableStateOf("") }
         var favorites by remember { mutableStateOf(false) }
@@ -170,6 +169,7 @@ class Main:FragmentActivity() {
         var pending by remember { mutableStateOf<Entry?>(null) }
         var logout by remember { mutableStateOf(false) }
         var show by remember { mutableStateOf(false) }
+        BackHandler(tab!=3){tab=3;show=false;invite=""}
         val sizes=remember(entries){ entries.groupingBy { it.hash }.eachCount() }
         val picker=rememberLauncherForActivityResult(OpenMultipleDocuments()){ uris ->
             uris.forEach { uri ->
