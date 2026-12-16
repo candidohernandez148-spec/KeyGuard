@@ -1,10 +1,10 @@
-# NexaDrive 0.4.0
+# NexaDrive 0.5.0
 
 Galería y archivos cifrados para Android ARM64 desde Android 8. La app utiliza la API de Telegram mediante TDLib oficial. Es independiente de Telegram. El mecanismo de almacenamiento usa documentos de Mensajes guardados o de un canal privado propio, sin servidor intermediario.
 
 ## Instalación y traslado desde las versiones de prueba
 
-Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.4.0 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
+Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.5.0 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
 
 1. Obtén las credenciales de aplicación en https://my.telegram.org/apps y configura el API ID y el hash en el teléfono. Nunca publiques claves, invitaciones ni códigos.
 2. Inicia sesión con una cuenta de Telegram existente. Copia la clave de la bóveda a un lugar seguro fuera del dispositivo. Si ya la tienes, selecciona «Tengo una clave».
@@ -15,11 +15,10 @@ Usa el APK Release firmado. La descarga automática de Actions incluye el APK **
 
 En Fotos concede acceso a las fotos y videos que quieras ver. Mantén pulsada una miniatura para iniciar la selección. Toca otras miniaturas y elige Respaldar. La nube indica una entrada en el índice del destino seleccionado, no una comprobación en tiempo real de disponibilidad. Las miniaturas nuevas se incluyen dentro del manifiesto cifrado en dispositivos compatibles desde Android 10. Los archivos antiguos sin miniatura se representan por su nombre.
 
-En Colecciones se agrupan los medios por álbum, favoritos locales, hash duplicado, privada y papelera. Las acciones de organización aplican a copias de la nube. Para mover o renombrar un documento toca el nombre en Archivos. Telegram debe permitir editar el mensaje del índice. La papelera se purga después de 30 días en la próxima sincronización completa sin errores de índices. Los borrados manuales definitivos no se pueden deshacer.
+En Colecciones se agrupan los medios por álbum, favoritos locales, hash duplicado, privada y papelera. Las acciones de organización aplican a copias de la nube. Para mover o renombrar un documento toca el nombre en Nube. Telegram debe permitir editar el mensaje del índice. La papelera se purga después de 30 o 60 días en la próxima sincronización completa sin errores de índices. Los borrados manuales definitivos no se pueden deshacer.
 
-En el avatar N → Ajustes → Elegir carpetas puedes marcar varios álbumes o todos los visibles. La selección se guarda por volumen y ruta. Las carpetas creadas después requieren volver a seleccionarlas. Al actualizar, se mantiene el alcance anterior de Camera hasta que elijas otras carpetas. Para ver todas las fotos, concede el acceso completo en Permisos de Android. Los álbumes locales se muestran incluso sin activar respaldos. Android programa el trabajo aproximadamente cada seis horas según batería, red y permisos. La opción Wi-Fi requiere conexión sin límite de datos. La opción Otras carpetas acepta varias ubicaciones y se ejecuta diariamente y excluye subcarpetas. El acceso parcial en Android limita los elementos disponibles. Desactiva los respaldos antes de cambiar de destino.
+En el avatar N → Ajustes → Elegir carpetas puedes marcar varios álbumes o todos los visibles. La selección se guarda por volumen y ruta. Las carpetas creadas después requieren volver a seleccionarlas. Al actualizar, se mantiene el alcance anterior de Camera hasta que elijas otras carpetas. Para ver todas las fotos, concede el acceso completo en Permisos de Android. Los álbumes locales se muestran incluso sin activar respaldos. Android programa el trabajo aproximadamente cada 1, 6, 12 o 24 horas desde la hora elegida según batería, red y permisos. La opción Wi-Fi requiere conexión sin límite de datos. La opción Otras carpetas acepta varias ubicaciones y usa la frecuencia elegida al programarse y excluye subcarpetas. El acceso parcial en Android limita los elementos disponibles. Desactiva los respaldos antes de cambiar de destino.
 
-Liberar espacio está disponible desde Android 11 para medios locales asociados a una copia que figure en la bóveda actual. Verifica el manifiesto y los bloques, compara el SHA-256 con el original y solicita permiso a Android. Los archivos de otras aplicaciones o dispositivos pueden no tener asociación local. Comprueba la recuperación y conserva otra copia independiente antes de borrar.
 
 ## Privacidad y límites
 
@@ -50,11 +49,11 @@ Colecciones reúne álbumes, favoritos, papelera, carpeta privada y duplicados. 
 
 ### Eliminar de la nube
 
-En Fotos mantén pulsada una foto con copia, selecciona las demás y pulsa Eliminar de la nube. También puedes tocar el icono de papelera del visor o de Archivos. La confirmación solo afecta a las entradas del destino de Telegram. No borra el original del teléfono ni descarga automáticamente los elementos sin copia local. Si no tienes una copia local y la necesitas, pulsa Guardar en Archivos antes de confirmar.
+En Fotos mantén pulsada una foto con copia, selecciona las demás y pulsa Eliminar de la nube. También puedes tocar el icono de papelera del visor o de Nube. La confirmación solo afecta a las entradas del destino de Telegram. No borra el original del teléfono ni descarga automáticamente los elementos sin copia local. Si no tienes una copia local y la necesitas, pulsa Guardar en Nube antes de confirmar.
 
-En Colecciones → Papelera o Archivos → Papelera puedes restaurar la copia o eliminarla definitivamente. El índice y los bloques cifrados siguen en Telegram mientras están en la papelera. Los elementos vencidos se eliminan al completar una sincronización después de 30 días. Los elementos privados deben sacarse primero de la sección privada.
+En Colecciones → Papelera o Nube → Papelera puedes restaurar la copia o eliminarla definitivamente. El índice y los bloques cifrados siguen en Telegram mientras están en la papelera. Los elementos vencidos se eliminan al completar una sincronización después de 30 o 60 días. Los elementos privados deben sacarse primero de la sección privada.
 
-El dispositivo recuerda, con almacenamiento cifrado local y por destino, qué contenido no debe respaldarse automáticamente de nuevo. La exclusión se compara por tamaño y SHA-256. También puede afectar a copias idénticas. No se comparte automáticamente con otras instalaciones y se pierde al borrar los datos o cerrar sesión. Para volver a subir un archivo tras el borrado definitivo, selecciónalo manualmente. Liberar espacio es una acción distinta que afecta al teléfono.
+El dispositivo recuerda, con almacenamiento cifrado local y por destino, qué contenido no debe respaldarse automáticamente de nuevo. La exclusión se compara por tamaño y SHA-256. También puede afectar a copias idénticas. No se comparte automáticamente con otras instalaciones y se pierde al borrar los datos o cerrar sesión. Para volver a subir un archivo tras el borrado definitivo, selecciónalo manualmente.
 
 ## Novedades de la actualización integral
 
@@ -70,14 +69,23 @@ En Ajustes → Almacenamiento y recuperación puedes:
 
 Los canales previamente seleccionados se recuerdan por cuenta y se validan al elegirlos. Cambia de destino después de desactivar los respaldos. La detección previa compara SHA-256 con entradas activas del mismo tamaño. Un duplicado omitido no crea una segunda entrada. Para almacenar dos copias idénticas desactiva el filtro.
 
-En Fotos desliza hacia arriba para ver detalles y hacia abajo para cerrar. El control lateral aparece en cronologías con más de 30 elementos y cuatro fechas distintas. Mantén pulsado y arrastra para añadir fotos a la selección. Desde un álbum, selecciona una foto y toca Usar de portada. Recuerdos muestra aniversarios. Selecciona imágenes propias locales y usa Etiquetar para obtener etiquetas generales mediante ML Kit en el teléfono. Los resultados pueden contener errores. Las fotos que solo están en Telegram quedan excluidas. Las etiquetas y portadas son locales.
+En Fotos desliza hacia arriba para ver detalles y hacia abajo para cerrar. El control lateral aparece en cronologías con más de 30 elementos y cuatro fechas distintas. Mantén pulsado y arrastra para añadir fotos a la selección. Desde un álbum, selecciona una foto y toca Usar de portada. Recuerdos muestra aniversarios.
 
 El editor guarda una nueva copia JPEG de hasta 3072 píxeles por lado. Permite girar, recortar al centro y ajustar brillo. Los PDF se leen por página tocando el nombre del archivo y Leer PDF. Para subir desde otra aplicación usa Compartir → NexaDrive y confirma el destino. Mantén la app abierta hasta que termine el envío si el archivo usa permisos temporales. Con biometría activa, la interfaz vuelve a bloquearse al pasar a segundo plano y tras dos minutos de inactividad.
 
 ### Descargas, álbumes automáticos y pruebas
 
-Guardar en Archivos crea un trabajo para el destino elegido mediante el selector de Android. La cola conserva las referencias cifradas. Una descarga interrumpida reutiliza los bloques autenticados de su carpeta temporal mientras Android no los haya expulsado. Necesita espacio temporal además del archivo que se exportará. La exportación no se escribe hasta verificar todos los bloques. Quitar el trabajo elimina sus temporales. Si el proveedor de archivos no conserva permisos tendrás que elegir la ubicación nuevamente.
+Guardar en Nube crea un trabajo para el destino elegido mediante el selector de Android. La cola conserva las referencias cifradas. Una descarga interrumpida reutiliza los bloques autenticados de su carpeta temporal mientras Android no los haya expulsado. Necesita espacio temporal además del archivo que se exportará. La exportación no se escribe hasta verificar todos los bloques. Quitar el trabajo elimina sus temporales. Si el proveedor de archivos no conserva permisos tendrás que elegir la ubicación nuevamente.
 
-Colecciones → Por etiquetas reúne dos o más fotos con una etiqueta común cuando ya has ejecutado Etiquetar sobre imágenes propias. No se envían fotografías a un modelo en la nube. El permiso local de acceso a imágenes sigue siendo necesario.
 
 La prueba de instalación usa el binario Release con firma temporal. La navegación, la migración, la lectura del índice exportado y la transferencia con interrupción se prueban en la variante de instrumentación con datos de prueba. La integración de transferencias utiliza un transporte simulado para no depender de una cuenta real. La publicación estable y las pruebas con Telegram real se gestionan por separado.
+
+## Versión 0.5.0
+
+Fotos, Colecciones, Buscar y Nube. No se usan modelos de clasificación. La búsqueda utiliza nombres, fechas, álbumes y tipo de medio. Las carpetas nuevas se muestran cuando Android las indexa y solo se respaldan al marcarlas. La hora inicial es aproximada y Android puede retrasarla. Para aplicar un intervalo nuevo a trabajos antiguos elígelo en Ajustes.
+
+La eliminación se limita a Telegram. Desde cinco elementos se debe escribir la cantidad. Cada entrada guarda el plazo de papelera vigente al moverla. Las entradas anteriores mantienen 30 días. Actualiza los demás dispositivos antes de usar 60 días porque las versiones antiguas no conocen ese plazo. La recuperación requiere la clave y acceso a los mensajes. Una copia sin original local puede ser la última disponible.
+
+## Distribución
+
+El flujo Android permite crear un borrador de GitHub Releases al ejecutarlo manualmente en develop con la variable del repositorio NEXA_DISTRIBUTION igual a enabled. Configura la protección del entorno distribution y sus secretos NEXA_P12_BASE64 y NEXA_PASSWORD únicamente en GitHub si decides usarlo. El paso de firma comprueba el certificado de distribución y depende de las pruebas de instalación. Revisa el borrador antes de publicarlo. El instalador de la app espera una versión estable pública vX.Y.Z con NexaDrive-arm64.apk y NexaDrive-arm64.apk.sha256. Valida SHA-256, paquete, versión y certificado antes de abrir el instalador de Android.

@@ -166,6 +166,8 @@ class Main:FragmentActivity() {
         var editing by remember { mutableStateOf<Entry?>(null) }
         var rename by remember { mutableStateOf("") }
         var move by remember { mutableStateOf("") }
+        var hour by remember { mutableIntStateOf(app.startHour()) }
+        var minute by remember { mutableIntStateOf(app.startMinute()) }
         var interval by remember { mutableIntStateOf(app.interval()) }
         var period by remember { mutableIntStateOf(app.vault.retentionDays()) }
         var cameraEnabled by remember { mutableStateOf(app.secrets.read("camera")=="yes") }
@@ -367,6 +369,22 @@ class Main:FragmentActivity() {
                                 roots.firstOrNull()?.let { app.backups(Uri.parse(it)) }
                             },{Text("$hours h")},enabled=!busy)
                         }
+                        OutlinedButton(enabled=!busy,onClick={
+                            val now=java.time.LocalTime.now()
+                            android.app.TimePickerDialog(this@Main,{ _,h,m ->
+                                hour=h;minute=m
+                                app.secrets.put("backup-minute",m.toString())
+                                app.secrets.put("backup-hour",h.toString())
+                                if(cameraEnabled) app.camera(true,wifi)
+                                roots.firstOrNull()?.let { app.backups(Uri.parse(it)) }
+                            },if(hour<0) now.hour else hour,minute,true).show()
+                        }) { Text(if(hour<0) "Programar primer respaldo" else "Inicio aproximado · %02d:%02d".format(hour,minute)) }
+                        if(hour>=0) TextButton(enabled=!busy,onClick={
+                            hour=-1
+                            app.secrets.remove("backup-hour")
+                            if(cameraEnabled) app.camera(true,wifi)
+                            roots.firstOrNull()?.let { app.backups(Uri.parse(it)) }
+                        }) { Text("Quitar hora de inicio") }
                         Text("Respaldo de fotos y videos",fontWeight=FontWeight.Bold)
                         Text(if(cameraEnabled) "$albumCount carpetas · Cada $interval h según Android"+(if(wifi) " · Solo Wi-Fi" else "") else "Selecciona los álbumes del teléfono para respaldarlos.",fontSize=13.sp)
                         Button(enabled=!busy,onClick={chooseAlbums=true}) { Text("Elegir carpetas") }

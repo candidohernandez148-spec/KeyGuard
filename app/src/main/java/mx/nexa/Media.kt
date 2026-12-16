@@ -89,6 +89,7 @@ fun Drive.camera(enabled:Boolean,wifi:Boolean,folders:Set<String>?=null) {
     secrets.put("wifi",if(wifi) "yes" else "no")
     if(!enabled) { manager.cancelUniqueWork("camera");return }
     val req=androidx.work.PeriodicWorkRequestBuilder<CameraWorker>(interval().toLong(),java.util.concurrent.TimeUnit.HOURS)
+        .setInitialDelay(backupDelay(),java.util.concurrent.TimeUnit.MILLISECONDS)
         .setConstraints(androidx.work.Constraints.Builder()
             .setRequiredNetworkType(if(wifi) androidx.work.NetworkType.UNMETERED else androidx.work.NetworkType.CONNECTED)
             .setRequiresBatteryNotLow(true).setRequiresCharging(secrets.read("charging")=="yes").build())
@@ -129,4 +130,15 @@ class CameraWorker(ctx:Context,p:androidx.work.WorkerParameters):androidx.work.C
             if(Reliability.canRetry(runAttemptCount,e)) Result.retry() else Result.failure()
         }
     }
+}
+
+fun Drive.startMinute()=secrets.read("backup-minute")?.toIntOrNull()?.takeIf { it in 0..59 } ?: 0
+fun Drive.startHour()=secrets.read("backup-hour")?.toIntOrNull()?.takeIf { it in 0..23 } ?: -1
+fun Drive.backupDelay():Long {
+    val hour=startHour()
+    if(hour<0) return 0
+    val now=java.time.ZonedDateTime.now()
+    var next=now.withHour(hour).withMinute(startMinute()).withSecond(0).withNano(0)
+    if(!next.isAfter(now)) next=next.plusDays(1)
+    return java.time.Duration.between(now,next).toMillis()
 }

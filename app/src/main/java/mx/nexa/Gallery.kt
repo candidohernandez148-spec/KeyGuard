@@ -243,6 +243,24 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             catch(cancel:CancellationException) { throw cancel }
             catch(_:Exception) { app.td.error.value="No se pudo leer la galería. Revisa Fotos y videos en los permisos de Android."; emptyList() }
     }
+    DisposableEffect(allowed,context) {
+        val handler=android.os.Handler(android.os.Looper.getMainLooper())
+        val reload=Runnable { refresh++ }
+        val observer=object:android.database.ContentObserver(handler) {
+            override fun onChange(selfChange:Boolean) {
+                handler.removeCallbacks(reload)
+                handler.postDelayed(reload,1500)
+            }
+        }
+        if(allowed) runCatching {
+            for(uri in listOf(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI))
+                context.contentResolver.registerContentObserver(uri,true,observer)
+        }
+        onDispose {
+            handler.removeCallbacks(reload)
+            context.contentResolver.unregisterContentObserver(observer)
+        }
+    }
     var section by remember(collections) { mutableStateOf(if(collections) "Álbumes" else "Todo") }
     var album by remember(collections) { mutableStateOf("") }
     val prefs=remember { context.getSharedPreferences("gallery-ui",0) }
@@ -278,12 +296,18 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
         life?.addObserver(observer)
         onDispose { life?.removeObserver(observer) }
     }
-    val combined=remember(entries,local) {
+    val combined by produceState<List<Tile>>(emptyList(),entries,local) {
+        val snapshots=entries
+        val originals=local
+        value=withContext(Dispatchers.Default) {
+        val entries=snapshots
+        val local=originals
         val media=entries.filter { GalleryRules.media(it.mime) }
         val bySource=media.asReversed().filter { CloudRemoval.bindOriginal(it.source,it.trashed) }.associateBy { it.source }
         val stamps=local.map { it.stamp }.toHashSet()
         (local.map { Tile(it,bySource[it.stamp]) } + media.filter { it.source !in stamps || bySource[it.source]?.id!=it.id }.map { Tile(null,it) })
             .sortedByDescending { it.date }
+        }
     }
     val visible=remember(combined,section,stars,privateOpen,todayKey()) {
         val duplicates=if(section=="Duplicados") entries.filter { !it.privateItem && it.trashed==0L }.groupingBy { it.hash }.eachCount() else emptyMap()
@@ -307,7 +331,8 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     val today=LocalDate.now()
     val zone=ZoneId.systemDefault()
     fun label(tile:Tile)=if(tile.date<=0L) "Sin fecha" else PhotoLabels.day(Instant.ofEpochMilli(tile.date).atZone(zone).toLocalDate(),today)
-    val terms=remember(visible,searching,today) {
+    val terms by produceState<Map<String,String>>(emptyMap(),visible,searching,today) {
+        value=withContext(Dispatchers.Default) {
         if(!searching) emptyMap() else {
             val dateFormat=DateTimeFormatter.ofPattern("EEEE d MMMM yyyy",Locale.forLanguageTag("es-MX"))
             visible.associate { t ->
@@ -316,16 +341,27 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             }
         }
     }
+    }
     val tiles=remember(visible,album,query,terms) {
         val needle=PhotoLabels.normalize(query)
-        visible.filter { (album.isEmpty() || it.album==album) &&
+        if(needle.isEmpty() && album.isEmpty()) visible else visible.filter { (album.isEmpty() || it.album==album) &&
             (needle.isEmpty() || PhotoLabels.match(needle,terms[it.key].orEmpty())) }
     }
     val byKey=remember(tiles) { tiles.associateBy { it.key } }
     val selected=remember(byKey,chosen) { chosen.mapNotNull { byKey[it] } }
     val remote=selected.mapNotNull { it.cloud }
     val timelineScope=rememberCoroutineScope()
-    val groups=remember(tiles,today) { tiles.groupBy { label(it) } }
+    val groups=remember(tiles,today,collections,album,section) {
+        if(collections && album.isEmpty() && section=="Álbumes") emptyMap() else {
+            val names=mutableMapOf<LocalDate,String>()
+            tiles.groupBy {
+                if(it.date<=0) "Sin fecha" else {
+                    val day=Instant.ofEpochMilli(it.date).atZone(zone).toLocalDate()
+                    names.getOrPut(day) { PhotoLabels.day(day,today) }
+                }
+            }
+        }
+    }
     val bin=section=="Papelera"
     val home=if(collections) "Álbumes" else "Todo"
     val albumList=collections && section==home && album.isEmpty()

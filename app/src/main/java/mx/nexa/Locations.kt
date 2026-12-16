@@ -78,9 +78,10 @@ fun Drive.backups(uri:Uri?,remove:Boolean=false) {
         val token=rootToken(dir)
         secrets.put(token,dir)
         val work=PeriodicWorkRequestBuilder<Backup>(interval().toLong(),TimeUnit.HOURS)
+            .setInitialDelay(backupDelay(),TimeUnit.MILLISECONDS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).setRequiresCharging(secrets.read("charging")=="yes").build())
             .setInputData(workDataOf("owner" to td.owner,"root" to token)).addTag("files").build()
-        wm.enqueueUniquePeriodicWork(token,ExistingPeriodicWorkPolicy.UPDATE,work)
+        wm.enqueueUniquePeriodicWork(token,ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,work)
     }
 }
 private fun rootToken(dir:String)="root-"+MessageDigest.getInstance("SHA-256").digest(dir.toByteArray()).b64()

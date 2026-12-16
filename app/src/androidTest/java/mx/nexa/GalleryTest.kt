@@ -57,6 +57,7 @@ class GalleryTest {
             }
         }
         screen.runOnIdle { drive.vault.entries.value=data }
+        screen.waitUntil(10000) { screen.onAllNodesWithText("Hoy").fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithText("Hoy").assertIsDisplayed()
         screen.onNodeWithContentDescription("Opciones de vista").performClick()
         screen.onNodeWithText("4 columnas").performClick()
@@ -71,10 +72,12 @@ class GalleryTest {
         screen.onNodeWithContentDescription("Cancelar selección").performClick()
         screen.onNodeWithText("Colecciones").performClick()
         screen.onNodeWithText("Favoritos").assertIsDisplayed()
+        screen.waitUntil(10000) { screen.onAllNodesWithText("Cancún").fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithText("Cancún").performClick()
         screen.onNodeWithContentDescription("Volver").performClick()
         screen.onNodeWithText("Buscar").performClick()
         screen.onNode(hasSetTextAction()).performTextInput("cancun")
+        screen.waitUntil(10000) { screen.onAllNodesWithText("Hoy").fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithText("Hoy").assertExists()
         screen.onNode(hasSetTextAction()).performTextReplacement("no_existe")
         screen.onNodeWithText("Sin resultados").assertExists()
