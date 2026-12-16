@@ -152,13 +152,17 @@ fun Gallery(app:Drive,collections:Boolean,unlock:(()->Unit)->Unit,openFiles:(Str
     var local by remember { mutableStateOf<List<LocalMedia>>(emptyList()) }
     var refresh by remember { mutableIntStateOf(0) }
     var allowed by remember { mutableStateOf(context.canReadGallery()) }
+    var fullAccess by remember { mutableStateOf(context.fullGalleryAccess()) }
     val permission=rememberLauncherForActivityResult(RequestMultiplePermissions()) { refresh++ }
     val deleteLocal=rememberLauncherForActivityResult(StartIntentSenderForResult()) {
         if(it.resultCode==Activity.RESULT_OK) refresh++
     }
     LaunchedEffect(refresh) {
         allowed=context.canReadGallery()
-        local=withContext(Dispatchers.IO){ runCatching { context.listDeviceMedia() }.getOrDefault(emptyList()) }
+        fullAccess=context.fullGalleryAccess()
+        local=try { withContext(Dispatchers.IO){ context.listDeviceMedia() } }
+            catch(cancel:CancellationException) { throw cancel }
+            catch(_:Exception) { app.td.error.value="No se pudo leer la galería. Revisa Fotos y videos en los permisos de Android."; emptyList() }
     }
     var section by remember(collections) { mutableStateOf(if(collections) "Álbumes" else "Todo") }
     var album by remember(collections) { mutableStateOf("") }
@@ -229,12 +233,10 @@ fun Gallery(app:Drive,collections:Boolean,unlock:(()->Unit)->Unit,openFiles:(Str
                 },{Text(mode)})
             }
         }
-        if(!collections && !allowed) {
+        if(!allowed) {
             OutlinedButton(onClick={permission.launch(photoPermissions())}) { Text("Mostrar fotos y videos del teléfono") }
-        } else if(!collections && Build.VERSION.SDK_INT>=34 &&
-            context.checkSelfPermission(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)==android.content.pm.PackageManager.PERMISSION_GRANTED &&
-            context.checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            TextButton(onClick={permission.launch(photoPermissions())}) { Text("Ampliar selección del teléfono") }
+        } else if(!fullAccess) {
+            TextButton(onClick={permission.launch(photoPermissions())}) { Text("Acceso parcial · Ampliar selección") }
         }
         if(bin) Text("Se eliminan tras 30 días al sincronizar. Puedes restaurarlas antes.",fontSize=13.sp)
         if(selected.isEmpty()) {

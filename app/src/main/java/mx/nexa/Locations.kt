@@ -53,24 +53,45 @@ suspend fun Telegram.channels(query:String):List<Destination> {
     }, { id -> channel(id) })
 }
 
-fun Drive.backups(uri:Uri?) {
-    val wm=WorkManager.getInstance(this)
-    secrets.put("directory",uri?.toString().orEmpty())
-    if(uri==null) {
-        wm.cancelUniqueWork("backup")
-        return
-    }
-    val work=PeriodicWorkRequestBuilder<Backup>(24,TimeUnit.HOURS)
-        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build())
-        .setInputData(workDataOf("owner" to td.owner)).addTag("files").build()
-    wm.enqueueUniquePeriodicWork("backup",ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,work)
+fun Drive.roots():List<String> {
+    val raw=secrets.read("directory").orEmpty()
+    if(raw.isBlank()) return emptyList()
+    if(!raw.startsWith("[")) return listOf(raw)
+    val arr=org.json.JSONArray(raw)
+    return (0 until arr.length()).map { arr.getString(it) }
 }
+fun Drive.backups(uri:Uri?,remove:Boolean=false) {
+    val wm=WorkManager.getInstance(this)
+    val previous=roots()
+    val dirs=when {
+        uri==null -> emptyList()
+        remove -> previous-uri.toString()
+        else -> (previous+uri.toString()).distinct()
+    }
+    secrets.put("directory",if(dirs.isEmpty()) "" else org.json.JSONArray(dirs).toString())
+    wm.cancelUniqueWork("backup")
+    for(dir in previous-dirs.toSet()) {
+        wm.cancelUniqueWork(rootToken(dir))
+        secrets.remove(rootToken(dir))
+    }
+    for(dir in dirs) {
+        val token=rootToken(dir)
+        secrets.put(token,dir)
+        val work=PeriodicWorkRequestBuilder<Backup>(24,TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build())
+            .setInputData(workDataOf("owner" to td.owner,"root" to token)).addTag("files").build()
+        wm.enqueueUniquePeriodicWork(token,ExistingPeriodicWorkPolicy.KEEP,work)
+    }
+}
+private fun rootToken(dir:String)="root-"+MessageDigest.getInstance("SHA-256").digest(dir.toByteArray()).b64()
 
 class Backup(context:Context, params:WorkerParameters):CoroutineWorker(context,params) {
     override suspend fun doWork():Result=withContext(Dispatchers.IO) {
         val app=applicationContext as Drive
         val cr=app.contentResolver
-        val dir=app.secrets.read("directory")?.takeIf { it.isNotEmpty() } ?: return@withContext Result.success()
+        val token=inputData.getString("root")
+        val dir=(if(token==null) app.roots().singleOrNull() else app.secrets.read(token))
+            ?: return@withContext Result.success()
         val root=Uri.parse(dir)
         try {
             withTimeout(60000) { app.ready.first { it } }
@@ -87,8 +108,9 @@ class Backup(context:Context, params:WorkerParameters):CoroutineWorker(context,p
                     val mark="${cursor.getLong(2)}-${cursor.getLong(3)}"
                     if(app.secrets.read(label)==mark) continue
                     app.vault.runTask("Respaldo") {
-                        check(app.td.owner==owner && app.secrets.read("directory")==dir)
-                        app.vault.upload(uri,"Respaldos")
+                        check(app.td.owner==owner && dir in app.roots())
+                        val folder=DocumentsContract.getTreeDocumentId(root).substringAfterLast('/').substringAfterLast(':').ifBlank { "Respaldos" }
+                        app.vault.upload(uri,folder)
                         app.secrets.put(label,mark)
                     }
                 }

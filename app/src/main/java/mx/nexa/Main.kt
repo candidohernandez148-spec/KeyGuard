@@ -134,11 +134,14 @@ class Main:FragmentActivity() {
         var move by remember { mutableStateOf("") }
         var cameraEnabled by remember { mutableStateOf(app.secrets.read("camera")=="yes") }
         var wifi by remember { mutableStateOf(app.secrets.read("wifi")!="no") }
-        val grantCamera=rememberLauncherForActivityResult(RequestMultiplePermissions()) {
-            if(canReadGallery()) {
-                app.camera(true,wifi)
-                cameraEnabled=true
-            } else app.td.error.value="Activa el acceso a fotos o selecciona una carpeta."
+        var chooseAlbums by remember { mutableStateOf(false) }
+        var albumCount by remember { mutableIntStateOf(app.photoSelection()?.size ?: 1) }
+        if(chooseAlbums) FolderDialog(app,wifi,{chooseAlbums=false}) { ids,wireless ->
+            app.camera(ids.isNotEmpty(),wireless,ids)
+            wifi=wireless
+            cameraEnabled=ids.isNotEmpty()
+            albumCount=ids.size
+            chooseAlbums=false
         }
         val stars by vault.stars.collectAsState()
         val uploads by app.uploads.rows.collectAsState()
@@ -150,13 +153,14 @@ class Main:FragmentActivity() {
         var channelName by remember { mutableStateOf("") }
         var invite by remember { mutableStateOf("") }
         var manual by remember { mutableStateOf(true) }
-        var backup by remember { mutableStateOf(!app.secrets.read("directory").isNullOrBlank()) }
+        var roots by remember { mutableStateOf(app.roots()) }
+        val backup=roots.isNotEmpty()
         val directory=rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
             if(uri!=null) {
                 runCatching {
                     contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     app.backups(uri)
-                    backup=true
+                    roots=app.roots()
                 }.onFailure { app.td.error.value="No se pudo conservar acceso a esta carpeta" }
             }
         }
@@ -301,19 +305,12 @@ class Main:FragmentActivity() {
                         }
                     }
                     else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Text("Copia de cámara",fontWeight=FontWeight.Bold)
-                        Text("Cada 6 horas, según disponibilidad de Android. Incluye fotos y videos autorizados del álbum Camera.",fontSize=13.sp)
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            Text("Solo Wi-Fi sin límite",Modifier.weight(1f))
-                            Switch(wifi,{wifi=it;if(cameraEnabled) app.camera(true,it)},enabled=!busy)
-                        }
-                        Button(enabled=!busy,onClick={
-                            if(cameraEnabled) {
-                                app.camera(false,wifi);cameraEnabled=false
-                            } else if(canReadGallery()) {
-                                app.camera(true,wifi);cameraEnabled=true
-                            } else grantCamera.launch(photoPermissions())
-                        }) {Text(if(cameraEnabled) "Desactivar copia de cámara" else "Activar copia de cámara")}
+                        Text("Respaldo de fotos y videos",fontWeight=FontWeight.Bold)
+                        Text(if(cameraEnabled) "$albumCount carpetas · Cada 6 horas según Android"+(if(wifi) " · Solo Wi-Fi" else "") else "Selecciona los álbumes del teléfono para respaldarlos.",fontSize=13.sp)
+                        Button(enabled=!busy,onClick={chooseAlbums=true}) { Text("Elegir carpetas") }
+                        if(cameraEnabled) TextButton(enabled=!busy,onClick={
+                            app.camera(false,wifi);cameraEnabled=false;albumCount=0
+                        }) { Text("Desactivar respaldo de fotos") }
                         HorizontalDivider()
                         Text("Telegram · $location",fontWeight=FontWeight.Bold)
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -337,10 +334,15 @@ class Main:FragmentActivity() {
                                 folder=""
                             }){Text(loc.name,maxLines=2)}
                         }
-                        Text("El respaldo diario sube los archivos de la carpeta elegida en una red sin límite de datos. Excluye subcarpetas. Desactívalo para cambiar de destino.")
-                        OutlinedButton(enabled=!busy,onClick={
-                            if(backup) { app.backups(null);backup=false } else directory.launch(null)
-                        }) {Text(if(backup) "Desactivar respaldo" else "Elegir carpeta y activar respaldo")}
+                        Text("Otras carpetas",fontWeight=FontWeight.Bold)
+                        Text("Respaldo diario de todos los archivos directamente dentro de cada carpeta, sin subcarpetas. Evita repetir los álbumes seleccionados arriba.",fontSize=13.sp)
+                        roots.forEach { dir ->
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text(android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(dir)),Modifier.weight(1f))
+                                TextButton(enabled=!busy,onClick={app.backups(Uri.parse(dir),true);roots=app.roots()}) {Text("Quitar")}
+                            }
+                        }
+                        OutlinedButton(enabled=!busy,onClick={directory.launch(null)}) {Text("Agregar carpeta")}
                         Text("Los nombres y contenidos se cifran antes de subirlos. Conserva otra copia de los documentos importantes.")
                         OutlinedButton(onClick={
                             verify {
@@ -351,7 +353,7 @@ class Main:FragmentActivity() {
                         }){Text(if(pin) "Desactivar biometría" else "Activar biometría")}
                         OutlinedButton(onClick={show=!show}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.2.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.2.1 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={logout=true}){Text("Cerrar sesión y borrar datos locales")}
                     }
                 }

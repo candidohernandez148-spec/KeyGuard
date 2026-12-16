@@ -1,10 +1,10 @@
-# NexaDrive 0.2.0
+# NexaDrive 0.2.1
 
 Galería y archivos cifrados para Android ARM64 desde Android 8. La app utiliza la API de Telegram mediante TDLib oficial. Es independiente de Telegram. El mecanismo de almacenamiento usa documentos de Mensajes guardados o de un canal privado propio, sin servidor intermediario.
 
 ## Instalación y traslado desde las versiones de prueba
 
-Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.2.0 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
+Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.2.1 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
 
 1. Obtén las credenciales de aplicación en https://my.telegram.org/apps y configura el API ID y el hash en el teléfono. Nunca publiques claves, invitaciones ni códigos.
 2. Inicia sesión con una cuenta de Telegram existente. Copia la clave de la bóveda a un lugar seguro fuera del dispositivo. Si ya la tienes, selecciona «Tengo una clave».
@@ -17,7 +17,7 @@ En Fotos concede acceso a las fotos y videos que quieras ver. Mantén pulsada un
 
 En Colecciones se agrupan los medios por álbum, favoritos locales, hash duplicado, privada y papelera. Las acciones de organización aplican a copias de la nube. Para mover o renombrar un documento toca el nombre en Archivos. Telegram debe permitir editar el mensaje del índice. La papelera se purga después de 30 días en la próxima sincronización completa sin errores de índices. Los borrados manuales definitivos no se pueden deshacer.
 
-En Ajustes puedes activar la copia periódica del álbum local Camera. Android programa el trabajo aproximadamente cada seis horas según batería, red y permisos. La opción Wi-Fi requiere conexión sin límite de datos. La opción por carpeta se ejecuta diariamente y excluye subcarpetas. El acceso parcial en Android limita los elementos disponibles. Desactiva los respaldos antes de cambiar de destino.
+En Ajustes → Elegir carpetas puedes marcar varios álbumes o todos los visibles. La selección se guarda por volumen y ruta. Las carpetas creadas después requieren volver a seleccionarlas. Al actualizar, se mantiene el alcance anterior de Camera hasta que elijas otras carpetas. Para ver todas las fotos, concede el acceso completo en Permisos de Android. Los álbumes locales se muestran incluso sin activar respaldos. Android programa el trabajo aproximadamente cada seis horas según batería, red y permisos. La opción Wi-Fi requiere conexión sin límite de datos. La opción Otras carpetas acepta varias ubicaciones y se ejecuta diariamente y excluye subcarpetas. El acceso parcial en Android limita los elementos disponibles. Desactiva los respaldos antes de cambiar de destino.
 
 Liberar espacio está disponible desde Android 11 para medios locales asociados a una copia que figure en la bóveda actual. Verifica el manifiesto y los bloques, compara el SHA-256 con el original y solicita permiso a Android. Los archivos de otras aplicaciones o dispositivos pueden no tener asociación local. Comprueba la recuperación y conserva otra copia independiente antes de borrar.
 

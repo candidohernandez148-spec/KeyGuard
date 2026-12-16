@@ -15,7 +15,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
-data class LocalMedia(val uri:Uri,val name:String,val mime:String,val album:String,val date:Long,val size:Long,val modified:Long) {
+data class LocalMedia(val uri:Uri,val name:String,val mime:String,val album:String,val date:Long,val size:Long,val modified:Long,val folderId:String) {
     val stamp=sourceId(uri,size,modified)
 }
 fun sourceId(uri:Uri,size:Long,modified:Long)=MessageDigest.getInstance("SHA-256")
@@ -26,18 +26,25 @@ fun photoPermissions()=when {
     else -> arrayOf(READ_EXTERNAL_STORAGE)
 }
 fun Context.canReadGallery()=photoPermissions().any { checkSelfPermission(it)==PackageManager.PERMISSION_GRANTED }
+fun Context.fullGalleryAccess()=photoPermissions().filterNot { it=="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" }
+    .all { checkSelfPermission(it)==PackageManager.PERMISSION_GRANTED }
+
 fun Context.listDeviceMedia():List<LocalMedia> {
     if(!canReadGallery()) return emptyList()
     val result=mutableListOf<LocalMedia>()
     for(collection in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,MediaStore.Video.Media.EXTERNAL_CONTENT_URI)) {
-        val columns=arrayOf(Col._ID,Col.DISPLAY_NAME,Col.MIME_TYPE,"bucket_display_name","datetaken",Col.SIZE,Col.DATE_MODIFIED)
+        val columns=arrayOf(Col._ID,Col.DISPLAY_NAME,Col.MIME_TYPE,"bucket_display_name","datetaken",Col.SIZE,Col.DATE_MODIFIED,"bucket_id") +
+            (if(Build.VERSION.SDK_INT>=29) arrayOf(Col.VOLUME_NAME,Col.RELATIVE_PATH) else emptyArray<String>())
         try {
             contentResolver.query(collection,columns,null,null,null)?.use { c->
                 while(c.moveToNext()) {
                     val mime=c.getString(2) ?: continue
                     if(!GalleryRules.media(mime) || c.getLong(5)<=0L) continue
+                    val volume=if(Build.VERSION.SDK_INT>=29) c.getString(8) ?: "external" else "external"
+                    val path=if(Build.VERSION.SDK_INT>=29) c.getString(9).orEmpty() else ""
+                    val folder=FolderRules.id(volume,path,c.getString(7) ?: c.getString(3).orEmpty())
                     result.add(LocalMedia(ContentUris.withAppendedId(collection,c.getLong(0)),c.getString(1)?:"Archivo",
-                        mime,c.getString(3)?:"Teléfono",c.getLong(4).takeIf { it>0 } ?: c.getLong(6)*1000L,c.getLong(5),c.getLong(6)))
+                        mime,c.getString(3)?:"Teléfono",c.getLong(4).takeIf { it>0 } ?: c.getLong(6)*1000L,c.getLong(5),c.getLong(6),folder))
                 }
             }
         } catch(_:SecurityException) { /* Only one media category may be granted. */ }
@@ -67,7 +74,15 @@ suspend fun Context.hashLocal(uri:Uri):String {
     return digest.digest().b64()
 }
 
-fun Drive.camera(enabled:Boolean,wifi:Boolean) {
+fun Drive.photoSelection():Set<String>? {
+    if(secrets.read("camera")!="yes") return emptySet()
+    val json=secrets.read("photo-folders") ?: return null // a previous camera-only installation
+    val array=org.json.JSONArray(json)
+    return (0 until array.length()).map { array.getString(it) }.toSet()
+}
+fun Drive.camera(enabled:Boolean,wifi:Boolean,folders:Set<String>?=null) {
+    if(folders!=null) secrets.put("photo-folders",org.json.JSONArray(folders.toList()).toString())
+    if(!enabled) secrets.remove("photo-folders")
     val manager=androidx.work.WorkManager.getInstance(this)
     secrets.put("camera",if(enabled) "yes" else "no")
     secrets.put("wifi",if(wifi) "yes" else "no")
@@ -88,7 +103,10 @@ class CameraWorker(ctx:Context,p:androidx.work.WorkerParameters):androidx.work.C
             withTimeout(60000){ app.ready.first { it } }
             check(owner!=0L && app.td.owner==owner && app.canReadGallery())
             val known=app.vault.entries.value.map { it.source }.toHashSet()
-            for(item in app.listDeviceMedia().filter { it.album.equals("Camera",true) && it.stamp !in known }) {
+            val selected=app.photoSelection()
+            val media=app.listDeviceMedia()
+            val pending=media.filter { FolderRules.pending(FolderRules.selected(it.folderId,it.album,selected),it.stamp,known) }
+            for((index,item) in pending.withIndex()) {
                 ensureActive()
                 if(app.secrets.read("camera")!="yes") break
                 if(app.secrets.read("wifi")=="yes") {
@@ -96,15 +114,17 @@ class CameraWorker(ctx:Context,p:androidx.work.WorkerParameters):androidx.work.C
                     if(net.getNetworkCapabilities(net.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)!=true)
                         return@withContext Result.retry()
                 }
-                app.vault.runTask("Cámara") {
+                app.vault.runTask("Fotos ${index+1}/${pending.size}") {
                     check(owner==app.td.owner)
-                    app.vault.upload(item.uri,"Cámara",item.stamp,item.date)
+                    ensureActive()
+                    check(FolderRules.selected(item.folderId,item.album,app.photoSelection()))
+                    app.vault.upload(item.uri,if(item.album.equals("Camera",true)) "Cámara" else item.album,item.stamp,item.date)
                 }
             }
             Result.success()
         } catch(e:Exception) {
             if(e is CancellationException && e !is TimeoutCancellationException) throw e
-            app.td.error.value="Respaldo de cámara pendiente. Comprueba acceso a Fotos y conexión."
+            app.td.error.value="Respaldo de fotos pendiente. Comprueba acceso a Fotos y conexión."
             if(Reliability.canRetry(runAttemptCount,e)) Result.retry() else Result.failure()
         }
     }
