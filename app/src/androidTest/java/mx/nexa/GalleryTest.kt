@@ -30,6 +30,7 @@ class GalleryTest {
             screen.onNodeWithTag("photo-ready").assertIsDisplayed()
         }
         try {
+            android.util.Log.i("NexaTest","opening first photo")
             write(0)
             screen.setContent {
                 val f=photo(index.intValue)
@@ -40,8 +41,10 @@ class GalleryTest {
             screen.onNodeWithContentDescription("Detalles").performClick()
             loaded()
             screen.onNodeWithContentDescription("Detalles").performClick()
-            screen.onNodeWithContentDescription("Siguiente").performScrollTo().performClick()
+            android.util.Log.i("NexaTest","swiping to missing photo")
+            screen.onNodeWithTag("photo-ready").performTouchInput { swipeLeft() }
             screen.waitUntil(15000) { screen.onAllNodesWithText("Reintentar").fetchSemanticsNodes().isNotEmpty() }
+            android.util.Log.i("NexaTest","retrying photo")
             write(1)
             screen.onNodeWithText("Reintentar").performClick()
             loaded()

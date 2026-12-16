@@ -132,7 +132,8 @@ jobs:
 
             adb install --no-streaming smoke/debug/app-debug.apk
             adb install --no-streaming smoke/androidTest/debug/app-debug-androidTest.apk
-            adb shell am instrument -w mx.nexa.drive.android.uitest.test/androidx.test.runner.AndroidJUnitRunner | tee results.txt
+            timeout 180s adb shell am instrument -w -r mx.nexa.drive.android.uitest.test/androidx.test.runner.AndroidJUnitRunner | tee results.txt
+            adb logcat -d -t 3000 -s TestRunner:I NexaTest:I AndroidRuntime:E | tail -100
             grep -F 'OK (5 tests)' results.txt
   distribution:
     needs: install
