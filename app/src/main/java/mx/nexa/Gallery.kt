@@ -140,6 +140,8 @@ private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,rem
           catch(_:Exception) { failure=true }
         finally { file.delete() }
     }
+    val opening=remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(tile.key){opening.animateTo(1f,androidx.compose.animation.core.tween(180))}
     val favorites by app.vault.stars.collectAsState()
     var editingPhoto by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
@@ -148,7 +150,7 @@ private fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,rem
     val date=if(tile.date>0) Instant.ofEpochMilli(tile.date).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("d MMM yyyy  ·  HH:mm",Locale.forLanguageTag("es-MX"))) else "Sin fecha"
     Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.SecureOn)) {
-        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().background(Color.Black).graphicsLayer {alpha=opening.value;scaleX=.95f+.05f*opening.value;scaleY=scaleX}.safeDrawingPadding()) {
             if(editingPhoto && uri!=null) PhotoEdit(requireNotNull(uri)){editingPhoto=false}
             Row(verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick=close){ Symbol(Mark.Back,"Volver",tint=Color.White) }
@@ -335,6 +337,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     }
     val selected=tiles.filter { it.key in chosen }
     val remote=selected.mapNotNull { it.cloud }
+    val timelineScope=rememberCoroutineScope()
     val groups=remember(tiles,today) { tiles.groupBy { label(it) } }
     val bin=section=="Papelera"
     val home=if(collections) "Álbumes" else "Todo"
@@ -425,7 +428,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             val albums=remember(tiles){tiles.groupBy { it.album }.toList()}
             LazyVerticalGrid(GridCells.Fixed(2),state=state,contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
                 horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                val actions=listOf("Favoritos" to Mark.Heart,"Papelera" to Mark.Bin,"Privada" to Mark.Lock,"Duplicados" to Mark.Copies)
+                val actions=listOf("Recuerdos" to Mark.Photos,"Videos" to Mark.Play,"Favoritos" to Mark.Heart,"Papelera" to Mark.Bin,"Privada" to Mark.Lock,"Duplicados" to Mark.Copies)
                 items(actions.size) { i->
                     val (title,mark)=actions[i]
                     Surface(onClick={
@@ -470,7 +473,23 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                     } while(event.changes.any { it.pressed })
                 }
             }
-            LazyVerticalGrid(GridCells.Fixed(columns),state=state,modifier=zoomGrid.fillMaxSize(),
+            val drag=Modifier.pointerInput(state,tiles) {
+                var last:String?=null
+                detectDragGesturesAfterLongPress(onDragStart={ last=null }) { change,_ ->
+                    val point=change.position
+                    val hit=state.layoutInfo.visibleItemsInfo.firstOrNull { cell ->
+                        point.x>=cell.offset.x && point.x<cell.offset.x+cell.size.width &&
+                        point.y>=cell.offset.y && point.y<cell.offset.y+cell.size.height
+                    }?.key as? String
+                    if(hit!=null && hit!=last && !hit.startsWith("date-") && tiles.any {it.key==hit}) {
+                        chosen=chosen+hit
+                        last=hit
+                    }
+                    change.consume()
+                }
+            }
+            Box(Modifier.fillMaxSize()) {
+            LazyVerticalGrid(GridCells.Fixed(columns),state=state,modifier=zoomGrid.then(drag).fillMaxSize(),
                 horizontalArrangement=Arrangement.spacedBy(2.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
                 if(tiles.isEmpty()) item(span={GridItemSpan(maxLineSpan)}) {
                     Column(Modifier.fillMaxWidth().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
@@ -515,6 +534,33 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                     }
                 }
             }
+            if(groups.size>3 && tiles.size>30 && chosen.isEmpty()) {
+                val offsets=remember(groups) {
+                    var n=0
+                    groups.map { (day,list)-> (day to n).also {n+=1+list.size} }
+                }
+                var position by remember { mutableIntStateOf(-1) }
+                BoxWithConstraints(Modifier.align(Alignment.CenterEnd).fillMaxHeight(.85f).width(25.dp)
+                    .pointerInput(offsets) {
+                        detectVerticalDragGestures(onDragEnd={position=-1},onDragCancel={position=-1}) { change,_ ->
+                            change.consume()
+                            val index=(change.position.y*offsets.size/size.height).toInt().coerceIn(offsets.indices)
+                            if(index!=position) {
+                                position=index
+                                timelineScope.launch { state.scrollToItem(offsets[index].second) }
+                            }
+                        }
+                    }) {
+                    val fraction=if(position>=0) position.toFloat()/offsets.lastIndex else state.firstVisibleItemIndex.toFloat()/maxOf(1,state.layoutInfo.totalItemsCount-1)
+                    Box(Modifier.align(Alignment.TopEnd).offset(y=(maxHeight-44.dp)*fraction.coerceIn(0f,1f))
+                        .width(10.dp).height(44.dp).background(MaterialTheme.colorScheme.primary,RoundedCornerShape(8.dp)))
+                }
+                offsets.getOrNull(position)?.let { (label,_) ->
+                    Text(label,Modifier.align(Alignment.CenterEnd).padding(end=32.dp).background(MaterialTheme.colorScheme.primary,CircleShape)
+                        .padding(horizontal=16.dp,vertical=8.dp),color=MaterialTheme.colorScheme.onPrimary)
+                }
+            }
+            }
         }
     }
     viewer?.let { tile ->
@@ -545,7 +591,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
         AlertDialog(onDismissRequest={action=""},title={Text("$action · ${affected.size}")},text={
             if(editing) OutlinedTextField(input,{input=it.take(100)},singleLine=true,label={Text(if(action=="Álbum") "Nombre del álbum" else "Nuevo nombre")})
             else Text(when(action) {
-                "Liberar espacio" -> "Se volverán a leer y verificar los bloques. Android te pedirá permiso para borrar solo los originales seleccionados del teléfono."
+                "Liberar espacio" -> "Espacio estimado: ${android.text.format.Formatter.formatFileSize(context,affected.sumOf { it.local?.size ?: 0L })}. Se volverán a leer y verificar los bloques. Android te pedirá permiso para borrar solo los originales seleccionados del teléfono."
                 "Privada" -> "Se ocultará la copia en NexaDrive y se pedirá biometría. El original sigue en la galería de Samsung."
                 CloudRemoval.action -> CloudRemoval.confirmation(affected.size,affected.count { it.local==null })
                 "Eliminar definitivamente" -> "Se borrarán los bloques de Telegram. Es irreversible."

@@ -5,6 +5,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TransferToolsTest {
+    @Test fun updates() {
+        assertTrue(ReleaseCheck.newer("0.4.0","v0.10.0"))
+        assertFalse(ReleaseCheck.newer("0.4.0","v0.4.0"))
+        assertFalse(ReleaseCheck.newer("0.4.0","v0.3.1"))
+        assertFalse(ReleaseCheck.newer("0.4.0","v1.0.0-beta"))
+    }
     @Test fun adaptive() {
         assertEquals(1,TransferTools.lanes(true,512))
         assertEquals(1,TransferTools.lanes(false,192))

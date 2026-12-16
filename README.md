@@ -4,7 +4,7 @@ Galería y archivos cifrados para Android ARM64 desde Android 8. La app utiliza 
 
 ## Instalación y traslado desde las versiones de prueba
 
-Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.3.0 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
+Usa el APK Release firmado. La descarga automática de Actions incluye el APK **sin firmar**, destinado a quien administra la firma. La versión 0.4.0 usa el identificador estable mx.nexa.drive.android y puede coexistir con las pruebas antiguas. No borres la versión previa antes de comprobar la recuperación.
 
 1. Obtén las credenciales de aplicación en https://my.telegram.org/apps y configura el API ID y el hash en el teléfono. Nunca publiques claves, invitaciones ni códigos.
 2. Inicia sesión con una cuenta de Telegram existente. Copia la clave de la bóveda a un lugar seguro fuera del dispositivo. Si ya la tienes, selecciona «Tengo una clave».
@@ -25,7 +25,7 @@ Liberar espacio está disponible desde Android 11 para medios locales asociados 
 
 El contenido se procesa en bloques de 8 MiB con Zstandard y AES-256-GCM en Rust. El índice local se protege con Android Keystore. Los archivos se verifican con SHA-256. Telegram puede observar tamaño, horarios, cantidad de documentos y etiquetas NX1. No edites ni borres esos mensajes fuera de NexaDrive. Las transferencias interrumpidas pueden dejar bloques sin índice. La pausa se aplica entre bloques. Reintentar requiere acceso al documento original.
 
-El visor descarga y descifra el medio de la nube completo en la caché privada antes de abrirlo. El archivo temporal se elimina al cerrar el visor o al siguiente arranque. La sección privada requiere biometría y protege la vista en esta app. No oculta el original del teléfono ni añade una clave independiente. Las exportaciones quedan descifradas en el destino elegido. Es un proyecto experimental sin auditoría de seguridad.
+El visor de video remoto lee y autentica bloques bajo demanda. Las fotos y PDF se reconstruyen en la caché privada antes de abrirlos. El archivo temporal se elimina al cerrar el visor o al siguiente arranque. La sección privada requiere biometría y protege la vista en esta app. No oculta el original del teléfono ni añade una clave independiente. Las exportaciones quedan descifradas en el destino elegido. Es un proyecto experimental sin auditoría de seguridad.
 
 ## Compilación y firma
 
@@ -46,7 +46,7 @@ TDLib 1.8.72 se obtiene de https://github.com/tdlib/td bajo Boost Software Licen
 
 La pestaña Fotos organiza las miniaturas por día. Toca la marca de la fecha para seleccionar el día completo o mantén pulsada una imagen para iniciar la selección individual. Pellizca la cuadrícula o usa el menú de la primera fecha para elegir tres, cuatro o cinco columnas. En el visor desliza horizontalmente para cambiar de foto y usa dos dedos para ampliar.
 
-Colecciones reúne álbumes, favoritos, papelera, carpeta privada y duplicados. Buscar acepta palabras del nombre, el álbum y la fecha en español y filtros por tipo y estado de copia. No usa reconocimiento de caras ni analiza el contenido de la imagen. La nube superior abre Transferencias. El avatar N abre Ajustes. En ambas pantallas la flecha circular sincroniza el destino.
+Colecciones reúne álbumes, favoritos, papelera, carpeta privada y duplicados. Buscar acepta palabras del nombre, el álbum y la fecha en español y filtros por tipo y estado de copia. No se usa reconocimiento de caras. Etiquetar es opcional y procesa solo las imágenes locales que selecciones. La nube superior abre Transferencias. El avatar N abre Ajustes. En ambas pantallas la flecha circular sincroniza el destino.
 
 ### Eliminar de la nube
 
@@ -55,3 +55,21 @@ En Fotos mantén pulsada una foto con copia, selecciona las demás y pulsa Elimi
 En Colecciones → Papelera o Archivos → Papelera puedes restaurar la copia o eliminarla definitivamente. El índice y los bloques cifrados siguen en Telegram mientras están en la papelera. Los elementos vencidos se eliminan al completar una sincronización después de 30 días. Los elementos privados deben sacarse primero de la sección privada.
 
 El dispositivo recuerda, con almacenamiento cifrado local y por destino, qué contenido no debe respaldarse automáticamente de nuevo. La exclusión se compara por tamaño y SHA-256. También puede afectar a copias idénticas. No se comparte automáticamente con otras instalaciones y se pierde al borrar los datos o cerrar sesión. Para volver a subir un archivo tras el borrado definitivo, selecciónalo manualmente. Liberar espacio es una acción distinta que afecta al teléfono.
+
+## Novedades de la actualización integral
+
+Al abrir cada destino, NexaDrive migra su índice anterior a Room en una transacción y verifica las entradas cifradas antes de retirar el índice anterior. Los registros de archivo se cifran con la clave de la bóveda y contexto de cuenta, destino y mensaje. SQLite conserva identificadores de filas y el número de registros. Tras una sincronización completa se consulta solo el historial reciente. Para incorporar ediciones antiguas se fuerza una revisión completa en la primera sincronización que hagas pasadas 24 horas o cuando pulses Sincronización completa. No se purga la papelera al reconectar automáticamente.
+
+En Ajustes → Almacenamiento y recuperación puedes:
+
+- Ver los tamaños originales registrados, duplicados, papelera y caché cifrada de bloques. Esta caché es independiente de los archivos internos de TDLib. Vaciarla no libera el espacio de los originales.
+- Ajustar la velocidad media en redes medidas. Las ráfagas de cada bloque y el tráfico de control no quedan limitados. Se procesan hasta dos bloques simultáneos en redes sin límite si la memoria lo permite. El rendimiento y el tiempo restante son estimaciones por bloque. En Android 12 o superior puedes solicitar ejecución prioritaria de una subida en cola, sujeta a las cuotas del sistema.
+- Activar las copias solo al cargar, revisar la clave de recuperación y verificar las copias semanales en el destino activo. La verificación semanal viene desactivada. Requiere alimentación y red no medida. Puede descargar todos los archivos. Android puede interrumpir trabajos largos.
+- Exportar un archivo .nxi cifrado y volver a importarlo. Solo se recuperan referencias y metadatos, nunca el contenido o la clave. Las entradas existentes tienen prioridad. Para migrar instala el APK firmado, inicia sesión, introduce la clave y vuelve a seleccionar el mismo destino antes de importar. Sincroniza y verifica antes de borrar el dispositivo anterior.
+- Consultar publicaciones en GitHub. Los APK sin firmar de Actions no son actualizaciones instalables. La instalación requiere un APK firmado con el certificado de distribución y confirmación de Android.
+
+Los canales previamente seleccionados se recuerdan por cuenta y se validan al elegirlos. Cambia de destino después de desactivar los respaldos. La detección previa compara SHA-256 con entradas activas del mismo tamaño. Un duplicado omitido no crea una segunda entrada. Para almacenar dos copias idénticas desactiva el filtro.
+
+En Fotos desliza hacia arriba para ver detalles y hacia abajo para cerrar. El control lateral aparece en cronologías con más de 30 elementos y cuatro fechas distintas. Mantén pulsado y arrastra para añadir fotos a la selección. Desde un álbum, selecciona una foto y toca Usar de portada. Recuerdos muestra aniversarios. Selecciona imágenes propias locales y usa Etiquetar para obtener etiquetas generales mediante ML Kit en el teléfono. Los resultados pueden contener errores. Las fotos que solo están en Telegram quedan excluidas. Las etiquetas y portadas son locales.
+
+El editor guarda una nueva copia JPEG de hasta 3072 píxeles por lado. Permite girar, recortar al centro y ajustar brillo. Los PDF se leen por página tocando el nombre del archivo y Leer PDF. Para subir desde otra aplicación usa Compartir → NexaDrive y confirma el destino. Mantén la app abierta hasta que termine el envío si el archivo usa permisos temporales. Con biometría activa, la interfaz vuelve a bloquearse al pasar a segundo plano y tras dos minutos de inactividad.

@@ -44,6 +44,8 @@ fun ControlPanel(app:Drive,close:()->Unit) {
     val store=app.secrets
     val v=app.vault
     val report by v.report.collectAsState()
+    var releaseInfo by remember {mutableStateOf("")}
+    val scope=rememberCoroutineScope()
     val error by app.td.error.collectAsState()
     val progress by v.progress.collectAsState()
     var cache by remember { mutableLongStateOf(0L) }
@@ -122,7 +124,18 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     Toggle("Verificación semanal al cargar en red sin límite",store.read("review")=="yes",!busy){app.scheduleReview(it)}
                     Text("La verificación puede descargar todos los bloques. "+store.read("audit-${app.td.owner}").orEmpty(),fontSize=13.sp)
                     OutlinedButton(enabled=!busy,onClick={audit=true}) {Text("Verificar integridad ahora")}
-                    TextButton(onClick={runCatching { app.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/candidohernandez148-spec/NexaDrive/releases")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    HorizontalDivider()
+                    Button(onClick={
+                        releaseInfo="Consultando GitHub…"
+                        scope.launch {
+                            releaseInfo=withContext(Dispatchers.IO) {
+                                runCatching { ReleaseCheck.status(app.packageManager.getPackageInfo(app.packageName,0).versionName.orEmpty()) }
+                                    .getOrDefault("No se pudo consultar GitHub.")
+                            }
+                        }
+                    }) {Text("Buscar actualizaciones")}
+                    if(releaseInfo.isNotEmpty()) Text(releaseInfo)
+                    TextButton(onClick={runCatching { app.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(ReleaseCheck.page)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         .onFailure {message="No se encontró un navegador"} }) {Text("Consultar versiones en GitHub")}
                     Spacer(Modifier.height(22.dp))
                 }
