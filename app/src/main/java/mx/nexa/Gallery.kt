@@ -536,6 +536,6 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                     withContext(Dispatchers.Main) { deleteLocal.launch(IntentSenderRequest.Builder(request.intentSender).build()) }
                 }
             }
-        }){Text("Confirmar")}},dismissButton={TextButton(onClick={action=""}){Text("Cancelar")}})
+        }){Text(if(action==CloudRemoval.action) "Mover a papelera" else "Confirmar")}},dismissButton={TextButton(onClick={action=""}){Text("Cancelar")}})
     }
 }

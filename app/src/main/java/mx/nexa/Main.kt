@@ -380,7 +380,7 @@ class Main:FragmentActivity() {
                     else app.task(CloudRemoval.action){edit(entry,trash=System.currentTimeMillis())}
                 }
                 logout=false;pending=null
-            }){Text("Confirmar")}},
+            }){Text(if(!logout && !bin) "Mover a papelera" else "Confirmar")}},
             dismissButton={TextButton(onClick={logout=false;pending=null}){Text("Cancelar")}})
     }
 }
