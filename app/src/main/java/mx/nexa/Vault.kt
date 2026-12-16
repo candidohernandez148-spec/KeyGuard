@@ -266,8 +266,11 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         val details=cr.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE),null,null,null)?.use {
             if(it.moveToFirst()) it.getString(0) to (if(it.isNull(1)) -1L else it.getLong(1)) else null
         }
-        val name=details?.first ?: "Archivo"
-        val length=details?.second ?: -1L
+        // A file URI has no ContentProvider cursor. Resolve its size before selecting
+        // the block format and comparing exclusions, just like a MediaStore URI.
+        val local=if(uri.scheme=="file") uri.path?.let { File(it) }?.takeIf { it.isFile } else null
+        val name=details?.first ?: local?.name ?: "Archivo"
+        val length=details?.second?.takeIf { it>=0 } ?: local?.length() ?: -1L
         val trash=entries.value.filter { it.trashed>0 && (length<0 || length==it.size) }
         val records=exclusions()
         val group=records.optJSONObject(length.toString())
