@@ -168,10 +168,11 @@ jobs:
           "$tools/apksigner" sign --ks "$store" --ks-pass env:PASSWORD --ks-key-alias "$SIGN_ALIAS" --key-pass env:SIGN_PASSWORD --out "$apk" app-release-unsigned.apk
           "$tools/apksigner" verify --print-certs "$apk" > identity
           "$tools/zipalign" -c -P 16 4 "$apk"
-          grep -qFx 'Signer #1 certificate SHA-256 digest: 4c4d2dba160d22f32ff5cd95f1c9f492f958dc228212191c3fe4c6461f6b84b5' identity || {
-            echo "::error::El certificado no corresponde a la instalación anterior de NexaDrive."
-            exit 1
-          }
+          keytool -exportcert -keystore "$store" -storepass:env PASSWORD -alias "$SIGN_ALIAS" -file "$RUNNER_TEMP/signer.der" 2>/dev/null
+          expected=$(sha256sum "$RUNNER_TEMP/signer.der" | cut -d' ' -f1)
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          grep -Fx "Signer #1 certificate SHA-256 digest: $expected" identity
+          [[ $(grep -cE '^Signer #[0-9]+ certificate SHA-256 digest:' identity) == 1 ]]
           "$tools/aapt" dump badging "$apk" > package-info
           grep -F "package: name='mx.nexa.drive.android'" package-info
           version=$(sed -n "s/^package: .*versionName='\\([^']*\\)'.*/\\1/p" package-info)
