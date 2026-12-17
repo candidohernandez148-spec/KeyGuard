@@ -44,6 +44,7 @@ fun ControlPanel(app:Drive,close:()->Unit) {
     val store=app.secrets
     val v=app.vault
     val report by v.report.collectAsState()
+    var download by remember { mutableStateOf(0L to 0L) }
     var updating by remember { mutableStateOf(false) }
     var releaseInfo by remember {mutableStateOf("")}
     val scope=rememberCoroutineScope()
@@ -194,16 +195,40 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     }
                     if(releaseInfo.isNotEmpty()) Text(releaseInfo)
                     if(releaseInfo.contains("disponible. Revisa")) OutlinedButton(enabled=!updating,onClick={
+                        download=0L to 0L
                         updating=true
                         scope.launch {
                             try {
-                                val install=withContext(Dispatchers.IO) { SignedUpdate.prepare(app) }
+                                val job=currentCoroutineContext().job
+                                val install=withContext(Dispatchers.IO) {
+                                    SignedUpdate.prepare(app) { bytes,total->
+                                        job.ensureActive()
+                                        if(bytes<0 || bytes==total || bytes-download.first>=262144L) download=bytes to total
+                                    }
+                                }
                                 app.startActivity(install)
                             } catch(e:CancellationException) { throw e }
                             catch(_:Exception) { releaseInfo="No se pudo descargar o validar la actualización. Se conserva la versión instalada." }
                             finally { updating=false }
                         }
-                    }) {Text(if(updating) "Verificando…" else "Descargar y abrir instalador")}
+                    }) {Text(if(updating) "Preparando actualización…" else "Descargar y abrir instalador")}
+                    if(updating) {
+                        val (bytes,total)=download
+                        if(total>0 && bytes>=0) LinearProgressIndicator(progress={(bytes.toFloat()/total).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
+                        else LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(when {
+                            bytes<0 -> "Verificando certificado y versión"
+                            bytes==0L -> "Consultando GitHub…"
+                            else -> android.text.format.Formatter.formatFileSize(app,bytes)+if(total>0) " de "+android.text.format.Formatter.formatFileSize(app,total) else ""
+                        },style=MaterialTheme.typography.bodySmall)
+                    }
+                    var history by remember {mutableStateOf(false)}
+                    TextButton(onClick={history=!history}) {Text(if(history) "Ocultar novedades" else "Historial de novedades")}
+                    if(history) {
+                        Text("0.9.0 · Calendario con fotos, archivo, subálbumes, filtros de tamaño y progreso de respaldo por carpeta.")
+                        Text("0.8.3 · Nueva galería, accesos rápidos y navegación compacta.")
+                        Text("0.8.2 · Recuperación de fotos y reintentos en el visor.")
+                    }
                     TextButton(onClick={runCatching { app.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(ReleaseCheck.page)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         .onFailure {message="No se encontró un navegador"} }) {Text("Consultar versiones en GitHub")}
                     Spacer(Modifier.height(22.dp))

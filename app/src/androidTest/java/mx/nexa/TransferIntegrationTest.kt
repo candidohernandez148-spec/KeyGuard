@@ -216,6 +216,16 @@ class TransferIntegrationTest {
                     Assert.assertEquals(adaptive.hash,isolated.hashLocal(Uri.fromFile(preview)))
                     Assert.assertTrue(runCatching { other.photoPreview(adaptive,preview,-2L) }.isFailure)
                 }
+                other.edit(adaptive,folder="Viajes/México",archived=true)
+                other.save(emptyList())
+                Assert.assertTrue(other.sync(force=true,auto=true))
+                val archived=other.entries.value.single()
+                Assert.assertTrue(archived.archived)
+                Assert.assertEquals("Viajes/México",archived.folder)
+                Assert.assertEquals(adaptive.hash,archived.hash)
+                Assert.assertEquals(adaptive.parts.toString(),archived.parts.toString())
+                other.edit(archived,archived=false)
+                Assert.assertFalse(other.entries.value.single().archived)
                 other.save(emptyList())
             }
         } finally {

@@ -8,7 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.*
 import org.json.JSONObject
 
-data class BackupBatch(val chat:Long,val done:Int,val total:Int,val source:String="")
+data class BackupBatch(val chat:Long,val done:Int,val total:Int,val source:String="",val folder:String="",val folderDone:Int=0,val folderTotal:Int=0)
 
 fun Vault.portableCovers():JSONObject {
     val source=JSONObject(store.read("covers-${td.owner}") ?: "{}")

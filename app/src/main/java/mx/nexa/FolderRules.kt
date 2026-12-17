@@ -43,3 +43,29 @@ fun matchingFolders(rows:List<BackupFolder>,query:String,onlyChecked:Boolean,che
     val term=BackupFolder.fold(query)
     return rows.filter { (!onlyChecked || it.id in checked) && term in it.search }
 }
+
+object MediaRules {
+    fun allows(kind:String?,mime:String)=when(kind) {
+        "photos"->mime.startsWith("image/")
+        "videos"->mime.startsWith("video/")
+        null,"all"->GalleryRules.media(mime)
+        else->false
+    }
+    fun sizeMatches(filter:Int,bytes:Long)=when(filter) {
+        1 -> bytes<1048576L
+        2 -> bytes in 1048576L until 10485760L
+        3 -> bytes>=10485760L
+        else -> true
+    }
+    fun album(input:String):String? {
+        val parts=input.split('/').map { it.trim() }
+        if(parts.any { it.isBlank() || it=="." || it==".." || it.any(Char::isISOControl) }) return null
+        return parts.joinToString("/").takeIf { it.length<=100 }
+    }
+    fun duration(ms:Long):String {
+        if(ms<=0) return ""
+        val sec=maxOf(1L,ms/1000L)
+        return if(sec<3600) "%d:%02d".format(java.util.Locale.ROOT,sec/60,sec%60)
+        else "%d:%02d:%02d".format(java.util.Locale.ROOT,sec/3600,sec/60%60,sec%60)
+    }
+}

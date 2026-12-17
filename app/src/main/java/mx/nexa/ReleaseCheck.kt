@@ -41,7 +41,7 @@ object ReleaseCheck {
 
 object SignedUpdate {
     private const val root="https://github.com/candidohernandez148-spec/NexaDrive/releases/download/"
-    private fun stream(url:String,limit:Long,output:java.io.OutputStream) {
+    private fun stream(url:String,limit:Long,output:java.io.OutputStream,progress:(Long,Long)->Unit={_,_->}) {
         val c=URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout=15000
@@ -50,19 +50,22 @@ object SignedUpdate {
             c.inputStream.use { input ->
                 val buf=ByteArray(65536)
                 var total=0L
+                val expected=c.contentLengthLong
+                check(expected<=limit)
                 while(true) {
                     val n=input.read(buf)
                     if(n<0) break
                     total+=n
                     check(total<=limit)
                     output.write(buf,0,n)
+                    progress(total,expected)
                 }
             }
         } finally { c.disconnect() }
     }
 
     @Suppress("DEPRECATION")
-    fun prepare(app:Drive):android.content.Intent {
+    fun prepare(app:Drive,progress:(Long,Long)->Unit={_,_->}):android.content.Intent {
         val pm=app.packageManager
         val flags=android.content.pm.PackageManager.GET_SIGNATURES
         val installed=pm.getPackageInfo(app.packageName,flags)
@@ -81,8 +84,9 @@ object SignedUpdate {
         val temp=java.io.File.createTempFile("download-",".apk",dir)
         try {
             val digest=java.security.MessageDigest.getInstance("SHA-256")
-            java.security.DigestOutputStream(temp.outputStream(),digest).use { stream(url,160L*1048576,it) }
+            java.security.DigestOutputStream(temp.outputStream(),digest).use { stream(url,160L*1048576,it,progress) }
             check(hash==digest.digest().joinToString("") { "%02x".format(it) })
+            progress(-1,-1)
             val next=requireNotNull(pm.getPackageArchiveInfo(temp.path,flags))
             check(next.packageName==app.packageName && next.versionName==tag.drop(1) && next.versionCode>installed.versionCode)
             val signer=requireNotNull(installed.signatures?.singleOrNull())

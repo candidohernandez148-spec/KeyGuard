@@ -166,3 +166,12 @@ Abre Colecciones o Ajustes. NexaDrive consulta en segundo plano las carpetas con
 Al agregar archivos, la lista se actualiza mientras la pantalla está abierta y al volver a la app. La selección permanece intacta aunque retires la microSD. Marcar visibles y Desmarcar visibles solo cambian las filas filtradas. Las carpetas nuevas empiezan sin marcar. Guardar selección aplica los cambios y conserva el horario configurado. Volver descarta los cambios pendientes.
 
 Si Android limita el acceso, usa Dar acceso o Permisos en el selector. No se enumeran carpetas vacías, ocultas ni directorios ajenos a la biblioteca multimedia. Para documentos usa Ajustes → Otras carpetas → Agregar carpeta.
+
+## 0.9.0
+
+- En Fotos toca una imagen para ocultar o mostrar los controles. Toca dos veces para ampliar. Los videos locales y los nuevos respaldos con duración disponible muestran el tiempo.
+- En Colecciones abre Calendario para ver los días con fotos. Las flechas saltan entre meses con contenido. En Buscar puedes combinar nombre, fecha, formato o lugar registrado con el filtro de tamaño.
+- Selecciona copias de la nube y elige Álbum para crear rutas como Viajes/México. El álbum superior incluye sus subálbumes. Archivar solo cambia la visibilidad en Fotos. Las copias siguen accesibles en Colecciones y Buscar. Para protegerlas utiliza Privada.
+- En Ajustes elige fotos, videos o ambos para el respaldo automático. El horario y la detección de cambios dependen de Android. Las carpetas recién detectadas necesitan selección explícita. Los filtros se aplican al respaldo de la galería, sin alterar cargas manuales ni tareas de documentos.
+- Comprobar clave y destino verifica la copia de recuperación en Mensajes guardados sin reemplazarla. Conserva tu clave y credenciales de API independientemente.
+- El instalador muestra el progreso para nuevas versiones estables publicadas con su archivo de verificación. Las compilaciones de Actions no se publican automáticamente.

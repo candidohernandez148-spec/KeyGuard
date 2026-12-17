@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FolderRulesTest {
+    @Test fun filtersAndAlbumPaths() {
+        assertTrue(MediaRules.allows(null,"video/mp4"))
+        assertFalse(MediaRules.allows("photos","video/mp4"))
+        assertFalse(MediaRules.allows("videos","image/jpeg"))
+        assertTrue(MediaRules.allows("videos","video/mp4"))
+        assertTrue(MediaRules.allows("photos","image/jpeg"))
+        assertEquals("Viajes/México",MediaRules.album(" Viajes / México "))
+        assertNull(MediaRules.album("Viajes/../Privada"))
+        assertNull(MediaRules.album("A//B"))
+        assertTrue(MediaRules.sizeMatches(1,1048575))
+        assertTrue(MediaRules.sizeMatches(2,1048576))
+        assertFalse(MediaRules.sizeMatches(2,10485760))
+        assertTrue(MediaRules.sizeMatches(3,10485760))
+        assertEquals("1:01:02",MediaRules.duration(3662000L))
+        assertEquals("0:01",MediaRules.duration(500L))
+    }
+
     @Test fun previousSettingsRemainCameraOnly() {
         assertTrue(FolderRules.selected("vol/DCIM/Camera","Camera",null))
         assertFalse(FolderRules.selected("vol/DCIM/Screenshots","Screenshots",null))

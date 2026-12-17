@@ -66,10 +66,13 @@ class Main:FragmentActivity() {
         super.onStop()
         unlocked=false
     }
+    private var authenticating=false
     private fun verify(success:()->Unit) {
+        if(authenticating) return
+        authenticating=true
         val prompt=BiometricPrompt(this,ContextCompat.getMainExecutor(this),object:BiometricPrompt.AuthenticationCallback(){
-            override fun onAuthenticationSucceeded(r:BiometricPrompt.AuthenticationResult) { success();armTimeout() }
-            override fun onAuthenticationError(code:Int,msg:CharSequence) { app.td.error.value=msg.toString() }
+            override fun onAuthenticationSucceeded(r:BiometricPrompt.AuthenticationResult) { authenticating=false;if(!isFinishing && !isDestroyed) { success();armTimeout() } }
+            override fun onAuthenticationError(code:Int,msg:CharSequence) { authenticating=false;if(code!=5 && code!=10 && code!=13) app.td.error.value=msg.toString() }
         })
         prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Desbloquear NexaDrive").setAllowedAuthenticators(
             androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -376,7 +379,9 @@ class Main:FragmentActivity() {
                 ?: meter?.takeIf { it.total>0 }?.let { it.done.toFloat()/it.total }
             PhotoHeader(tab,tabs[tab],uploads.size,busy,switchTab,{app.refresh()},fraction)
             batch?.takeIf { it.total>0 }?.let {
-                Text("Respaldo · ${it.done} de ${it.total} revisados",Modifier.padding(horizontal=16.dp),fontSize=12.sp)
+                Text("${it.folder} · ${it.folderDone} de ${it.folderTotal}  /  Total ${it.done} de ${it.total}",
+                    Modifier.padding(horizontal=16.dp),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                LinearProgressIndicator(progress={ it.done.toFloat()/it.total },modifier=Modifier.fillMaxWidth().padding(top=6.dp))
             }
             if(tab==4) DiscoveryButton(discovery){chooseAlbums=true}
             val gallery=tab in 3..5
@@ -571,6 +576,16 @@ class Main:FragmentActivity() {
                         }) { Text("Quitar hora de inicio") }
                         SectionTitle("Respaldo de fotos y videos")
                         Text(if(cameraEnabled) "$albumCount carpetas · Cada $interval h según Android"+(if(wifi) " · Solo Wi-Fi" else "") else "Selecciona los álbumes del teléfono para respaldarlos.",fontSize=13.sp)
+                        var kind by remember { mutableStateOf(app.secrets.read("camera-kind") ?: "all") }
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            for((id,title) in listOf("all" to "Ambos","photos" to "Solo fotos","videos" to "Solo videos")) {
+                                FilterChip(kind==id,{
+                                    app.secrets.put("camera-kind",id)
+                                    kind=id
+                                    if(cameraEnabled) app.camera(true,wifi)
+                                },{Text(title)},enabled=!busy && batch==null)
+                            }
+                        }
                         DiscoveryButton(discovery){chooseAlbums=true}
                         if(cameraEnabled) {
                             var instant by remember { mutableStateOf(app.secrets.read("instant")=="yes") }
@@ -636,10 +651,11 @@ class Main:FragmentActivity() {
                         val verifiedLink=remember(busy,location) { app.secrets.read("link-verified-${app.td.saved}")?.toLongOrNull() }
                         if(verifiedLink!=null) Text("Última comprobación · "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(verifiedLink)),fontSize=12.sp)
                         Button(enabled=!busy,onClick={confirmLink=true}){Text(if(verifiedLink==null) "Vincular con Telegram" else "Actualizar vinculación")}
+                        OutlinedButton(enabled=!busy,onClick={verify {app.verifyLink()}}) {Text("Comprobar clave y destino")}
                         OutlinedButton(enabled=!busy,onClick={app.refreshLibrary()}) {Text("Recuperar todos los índices")}
                         OutlinedButton(onClick={if(show) show=false else verify {show=true}}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.8.3 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.9.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión")}
                     }
                 }

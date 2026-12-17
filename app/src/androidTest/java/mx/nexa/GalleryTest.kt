@@ -183,10 +183,15 @@ class GalleryTest {
         screen.onNodeWithText("Favoritos").assertIsDisplayed()
         screen.waitUntil(10000) { screen.onAllNodesWithTag("album-grid").fetchSemanticsNodes().isNotEmpty() }
         snapshot("albums")
+        screen.onNodeWithText("Calendario").performClick()
+        screen.onNodeWithContentDescription("Mes anterior con fotos").assertExists()
+        screen.onNodeWithText("Cerrar").performClick()
         screen.onNodeWithTag("album-grid").performScrollToKey("Cancún")
         screen.onNodeWithText("Cancún").assertIsDisplayed().performClick()
         screen.onNodeWithContentDescription("Volver").performClick()
         screen.onNodeWithText("Buscar").performClick()
+        screen.onNodeWithText("Tamaño").performClick()
+        screen.onNodeWithText("Menos de 1 MB").performClick()
         screen.onNode(hasSetTextAction()).performTextInput("cancun")
         screen.waitUntil(10000) { screen.onAllNodesWithText("Hoy").fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithText("Hoy").assertExists()

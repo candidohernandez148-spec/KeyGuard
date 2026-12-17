@@ -24,6 +24,7 @@ data class Entry(val id:Long,val meta:JSONObject) {
     val mime=meta.optString("mime","application/octet-stream")
     val date=meta.optLong("date")
     val source=meta.optString("source")
+    val archived=meta.optBoolean("archived")
     val privateItem=meta.optBoolean("private")
     val trashDays=GalleryRules.days(meta.optInt("trashDays",30))
     val trashed=meta.optLong("trash")
@@ -67,8 +68,15 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         }
         return e
     }
+    // Only ciphertext is retained here. Bind each entry to its account, destination and revision.
+    private val previews=object:android.util.LruCache<String,ByteArray>(2*1024*1024) {
+        override fun sizeOf(key:String,value:ByteArray)=value.size
+    }
+    fun clearPreviews()=previews.evictAll()
     fun thumbnail(e:Entry):ByteArray?=runCatching {
-        Engine.transform(key,thumbFile(e.uid).readBytes(),("preview/"+e.uid).toByteArray(),true)
+        val id="${td.saved}/${td.owner}/${e.uid}/${e.meta.optString("rev")}"
+        val bytes=previews.get(id) ?: thumbFile(e.uid).readBytes().also {previews.put(id,it)}
+        Engine.transform(key,bytes,("preview/"+e.uid).toByteArray(),true)
     }.getOrNull()
     internal fun save(list:List<Entry>) {
         database.persist(td.saved,td.owner,key,entries.value,list)
@@ -365,6 +373,11 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         val mime=cr.getType(uri) ?: "application/octet-stream"
         val meta=json("chunk" to chunk,"name" to name,"folder" to folder,"size" to size,"uid" to token,"parts" to parts,
             "sha" to hash,"mime" to mime,"source" to source,"date" to (date.takeIf { it>0 } ?: System.currentTimeMillis()))
+        if(mime.startsWith("video/")) runCatching {
+            ctx.contentResolver.query(uri,arrayOf("duration"),null,null,null)?.use {
+                if(it.moveToFirst() && it.getLong(0)>0L) meta.put("duration",it.getLong(0))
+            }
+        }
         if(GalleryRules.media(mime)) ctx.thumbnail(uri)?.let { meta.put("thumb",it) }
         commit(meta)
         if(manualAt>0) allowAgain(hash,size)
@@ -381,10 +394,10 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         return fresh
     }
     fun retentionDays()=GalleryRules.days(store.read("trash-days")?.toIntOrNull() ?: 30)
-    suspend fun edit(e:Entry,name:String=e.name,folder:String=e.folder,hidden:Boolean=e.privateItem,trash:Long=e.trashed,favorite:Boolean=e.uid in stars.value) {
+    suspend fun edit(e:Entry,name:String=e.name,folder:String=e.folder,hidden:Boolean=e.privateItem,trash:Long=e.trashed,favorite:Boolean=e.uid in stars.value,archived:Boolean=e.archived) {
         val meta=current(e)
         if(trash>0 && e.trashed==0L) meta.put("trashDays",retentionDays())
-        meta.put("star",favorite).put("name",Rules.safeName(name)).put("folder",folder.trim().take(100)).put("private",hidden)
+        meta.put("archived",archived).put("star",favorite).put("name",Rules.safeName(name)).put("folder",folder.trim().take(100)).put("private",hidden)
             .put("trash",trash).put("rev",UUID.randomUUID().toString()).put("date",e.date)
         push(meta.toString().toByteArray(),INDEX,e.id)
         if(trash>0) rememberRemoval(e,trash)

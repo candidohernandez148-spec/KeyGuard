@@ -19,7 +19,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
     override fun onTrimMemory(level:Int) {
         super.onTrimMemory(level)
         if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN || level==android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
-            coil.Coil.imageLoader(this).memoryCache?.clear()
+            { coil.Coil.imageLoader(this).memoryCache?.clear();if(::vault.isInitialized) vault.clearPreviews() }
     }
     val network by lazy { Network(this) }
     val diagnostic=MutableStateFlow<String?>(null)
@@ -175,6 +175,17 @@ class Drive:Application(),coil.ImageLoaderFactory {
             report.value="Índices · $total archivos en ${chats.size} destinos"+if(errors>0) " · $errors pendientes" else ""
             if(errors>0) td.error.value="Recuperación parcial. Revisa la conexión y pulsa Recuperar todos los índices."
         } finally { loginStatus.value="" }
+    }
+    fun verifyLink()=task("Verificar recuperación") {
+        val id=td.saved
+        val destination=td.owner
+        val remote=withTimeout(45000L) { accounts.find(id) }
+        check(id==td.saved && destination==td.owner)
+        store.remove("link-verified-$id")
+        check(remote!=null && verifyKey(remote.getString("key"))) { "No se encontró una copia compatible. Actualiza la vinculación." }
+        check(remote.getLong("active")==destination) { "La clave coincide, pero cambió el destino. Actualiza la vinculación." }
+        store.put("link-verified-$id",System.currentTimeMillis().toString())
+        report.value="Clave y destino verificados en Telegram"
     }
     fun publishLink()=task("Vincular cuenta") {
         val account=td.saved
