@@ -137,7 +137,7 @@ jobs:
             grep -F 'OK (5 tests)' results.txt
   distribution:
     needs: install
-    if: github.ref == 'refs/heads/main' && vars.NEXA_DISTRIBUTION == 'enabled' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/main' && (vars.NEXA_DISTRIBUTION == 'enabled' || vars.NEXA_DISTRIBUTION == '') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     environment: distribution
     runs-on: ubuntu-24.04
     permissions:
@@ -148,25 +148,30 @@ jobs:
           name: NexaDrive-arm64-unsigned
       - name: Firmar y comprobar identidad
         env:
-          STORE: ${{ secrets.NEXA_P12_BASE64 }}
-          PASSWORD: ${{ secrets.NEXA_PASSWORD }}
+          STORE: ${{ secrets.KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGN_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGN_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
           umask 077
           store="$RUNNER_TEMP/signing.p12"
           trap 'rm -f "$store"' EXIT
           sha256sum -c SHA256SUMS
-          if [[ -z "$STORE" || -z "$PASSWORD" ]]; then
-            echo "::error::Falta NEXA_P12_BASE64 o NEXA_PASSWORD en distribution o en el repositorio."
+          if [[ -z "$STORE" || -z "$PASSWORD" || -z "$SIGN_ALIAS" || -z "$SIGN_PASSWORD" ]]; then
+            echo "::error::Verifica KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS y KEY_PASSWORD en distribution o en el repositorio."
             exit 1
           fi
-          printf %s "$STORE" | base64 --decode > "$store"
+          printf %s "$STORE" | tr -d '[:space:]' | base64 --decode > "$store"
           tools=$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)")
           apk=NexaDrive-arm64.apk
-          "$tools/apksigner" sign --ks "$store" --ks-pass env:PASSWORD --out "$apk" app-release-unsigned.apk
+          "$tools/apksigner" sign --ks "$store" --ks-pass env:PASSWORD --ks-key-alias "$SIGN_ALIAS" --key-pass env:SIGN_PASSWORD --out "$apk" app-release-unsigned.apk
           "$tools/apksigner" verify --print-certs "$apk" > identity
           "$tools/zipalign" -c -P 16 4 "$apk"
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 4c4d2dba160d22f32ff5cd95f1c9f492f958dc228212191c3fe4c6461f6b84b5' identity
+          grep -qFx 'Signer #1 certificate SHA-256 digest: 4c4d2dba160d22f32ff5cd95f1c9f492f958dc228212191c3fe4c6461f6b84b5' identity || {
+            echo "::error::El certificado no corresponde a la instalación anterior de NexaDrive."
+            exit 1
+          }
           "$tools/aapt" dump badging "$apk" > package-info
           grep -F "package: name='mx.nexa.drive.android'" package-info
           version=$(sed -n "s/^package: .*versionName='\\([^']*\\)'.*/\\1/p" package-info)

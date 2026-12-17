@@ -88,7 +88,7 @@ La eliminación se limita a Telegram. Desde cinco elementos se debe escribir la 
 
 ## Distribución
 
-La rama principal es `main`. Cada envío ejecuta la verificación de Kotlin y Rust, el empaquetado ARM64 y las pruebas de instalación y galería. Con la variable de repositorio `NEXA_DISTRIBUTION` en `enabled`, el flujo Android solicita la firma en el entorno protegido `distribution` después de las pruebas. Las credenciales `NEXA_P12_BASE64` y `NEXA_PASSWORD` se configuran solo en GitHub. El flujo verifica el certificado y guarda el APK y su suma SHA-256 en el artefacto con sufijo `-A34-firmado`.
+La rama principal es `main`. Cada envío ejecuta la verificación de Kotlin y Rust, el empaquetado ARM64 y las pruebas de instalación y galería. Tras las pruebas, Android solicita la firma en el entorno `distribution` de GitHub Actions. La firma está activa si `NEXA_DISTRIBUTION` está vacía o vale `enabled`. Para suspenderla configura la variable del repositorio en `disabled`. Guarda `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` y `KEY_PASSWORD` como secretos en GitHub. El flujo verifica el certificado y guarda el APK y su suma SHA-256 en el artefacto con sufijo `-A34-firmado`.
 
 Una ejecución manual de Android en `main` con distribución habilitada también prepara un borrador de GitHub Releases. Revisa el borrador antes de publicarlo. El instalador de la app espera una versión estable pública vX.Y.Z con NexaDrive-arm64.apk y NexaDrive-arm64.apk.sha256. Valida SHA-256, paquete, versión y certificado antes de abrir el instalador de Android.
 
