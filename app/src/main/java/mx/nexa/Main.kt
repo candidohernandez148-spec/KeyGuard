@@ -2,9 +2,6 @@ package mx.nexa
 
 import android.content.Intent
 import androidx.work.WorkInfo
-import androidx.paging.*
-import androidx.paging.compose.collectAsLazyPagingItems
-import androidx.paging.compose.itemKey
 import android.net.Uri
 import android.os.Bundle
 import android.text.format.Formatter
@@ -121,12 +118,18 @@ class Main:FragmentActivity() {
                     Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal=if(browsing) 0.dp else 18.dp)) {
                         if(!browsing) DriveWordmark(Modifier.padding(vertical=18.dp))
                         diagnostic?.let { Text(it,Modifier.clickable { app.diagnostic.value=null },color=scheme.error) }
-                        if(error.isNotBlank()) Text(error,Modifier.fillMaxWidth().clickable{app.td.error.value=""}.padding(8.dp),color=scheme.error)
+                        if(!browsing && error.isNotBlank()) Text(error,Modifier.fillMaxWidth().clickable{app.td.error.value=""}.padding(8.dp),color=scheme.error)
                         when {
                             pin && !unlocked -> Button(onClick={verify{unlocked=true}}){Text("Desbloquear")}
                             stage!="Listo" -> key(stage) { Login(stage) }
                             !ready -> Recovery()
-                            else -> Browser(pin)
+                            else -> Box(Modifier.fillMaxSize()) {
+                                Browser(pin)
+                                if(error.isNotBlank()) Snackbar(
+                                    modifier=Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=76.dp),
+                                    action={ TextButton(onClick={app.td.error.value=""}) {Text("Cerrar",color=MaterialTheme.colorScheme.inversePrimary)} }
+                                ) {Text(error)}
+                            }
                         }
                     }
                 }
@@ -241,7 +244,6 @@ class Main:FragmentActivity() {
         var albumCount by remember { mutableIntStateOf(app.photoSelection()?.size ?: 1) }
         val stars by vault.stars.collectAsState()
         val uploads by app.uploads.rows.collectAsState()
-        val progress by vault.progress.collectAsState()
         val location by app.td.location.collectAsState()
         val choices by app.destinations.collectAsState()
         val finding by app.finding.collectAsState()
@@ -260,8 +262,7 @@ class Main:FragmentActivity() {
                 }.onFailure { app.td.error.value="No se pudo conservar acceso a esta carpeta" }
             }
         }
-        val busy by vault.busy.collectAsState()
-        val paused by vault.paused.collectAsState()
+        val busy=vault.uiBusy()
         var tab by remember { mutableIntStateOf(3) }
         LaunchedEffect(shortcut) { if(shortcut in listOf(0,1,4,5)) {tab=shortcut;shortcut=-1} }
         val discovery=rememberDiscovery(tab==4 || tab==2 || chooseAlbums)
@@ -281,7 +282,6 @@ class Main:FragmentActivity() {
         var pending by remember { mutableStateOf<Entry?>(null) }
         var confirmLink by remember { mutableStateOf(false) }
         var forget by remember { mutableStateOf(false) }
-        val linkProgress by app.loginStatus.collectAsState()
         if(confirmLink) AlertDialog(onDismissRequest={confirmLink=false},
             title={Text("Vincular con Telegram")},
             text={Text("Se enviará una copia cifrada de tu clave y lista de destinos a Mensajes guardados. Para abrirla en otro dispositivo necesitas la misma cuenta, API ID y API Hash personales. Telegram conoce esas credenciales. Quien acceda a tus mensajes y al API Hash también podría abrirla. Si compartes la API, conserva solo el vínculo local. Guarda además tu clave original.")},
@@ -372,17 +372,7 @@ class Main:FragmentActivity() {
         val switchTab:(Int)->Unit={ tab=it;show=false;invite="" }
         val timelineState=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         Column(Modifier.fillMaxSize()) {
-            if(linkProgress.isNotBlank()) Text(linkProgress,Modifier.fillMaxWidth().padding(horizontal=16.dp),fontSize=13.sp)
-            val batch by vault.batch.collectAsState()
-            val meter by vault.meter.collectAsState()
-            val fraction=batch?.takeIf { it.total>0 }?.let { it.done.toFloat()/it.total }
-                ?: meter?.takeIf { it.total>0 }?.let { it.done.toFloat()/it.total }
-            PhotoHeader(tab,tabs[tab],uploads.size,busy,switchTab,{app.refresh()},fraction)
-            batch?.takeIf { it.total>0 }?.let {
-                Text("${it.folder} · ${it.folderDone} de ${it.folderTotal}  /  Total ${it.done} de ${it.total}",
-                    Modifier.padding(horizontal=16.dp),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                LinearProgressIndicator(progress={ it.done.toFloat()/it.total },modifier=Modifier.fillMaxWidth().padding(top=6.dp))
-            }
+            TransferHeader(app,tab,tabs[tab],uploads.size,busy,switchTab)
             if(tab==4) DiscoveryButton(discovery){chooseAlbums=true}
             val gallery=tab in 3..5
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal=if(gallery) 0.dp else 16.dp),
@@ -445,15 +435,12 @@ class Main:FragmentActivity() {
                                 else -> filtered
                             }
                         }
-                        val pages=remember(visible) {
-                            Pager(PagingConfig(pageSize=64,enablePlaceholders=false)) { CloudPages(visible) }.flow
-                        }.collectAsLazyPagingItems()
+                        // The entire filtered index is already in memory. Keep row identity on insert.
                         LazyColumn {
                             if(visible.isEmpty()) item { Text("Sin archivos aquí. Sube documentos o sincroniza tu bóveda.",Modifier.padding(vertical=18.dp)) }
-                            items(pages.itemCount,key=pages.itemKey { it.id }) { index ->
-                                val e=pages[index] ?: return@items
+                            items(visible,key={it.id}) { e ->
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f).clickable(enabled=!busy && !bin) {
+                                    Column(Modifier.weight(1f).clickable(enabled=!bin) {
                                         editing=e;rename=e.name;move=e.folder
                                     }.padding(vertical=12.dp)) {
                                         Text(e.name,fontWeight=FontWeight.Medium,maxLines=2)
@@ -472,18 +459,16 @@ class Main:FragmentActivity() {
                     }
                     1 -> {
                         TransferInfo(app)
-                        Text(progress)
-                        savedUri?.let { uri ->
-                            Button(onClick={
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+                            TransferButtons(app,uploads.isNotEmpty())
+                            TextButton(enabled=savedUri!=null,onClick={
+                                val uri=savedUri ?: return@TextButton
                                 val open=Intent(Intent.ACTION_VIEW).setDataAndType(uri,mime)
                                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 runCatching { startActivity(Intent.createChooser(open,"Abrir archivo")) }
                                     .onFailure { app.td.error.value="No hay una app para este tipo de archivo" }
                             }) { Text("Abrir copia verificada") }
                         }
-                        if(busy && !paused && vault.meter.collectAsState().value==null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if(busy) OutlinedButton(onClick={vault.paused.value=!paused}){ Text(if(paused) "Reanudar" else "Pausar tras el bloque") }
-                        if(busy || uploads.isNotEmpty()) TextButton(onClick={app.stop()}) { Text("Cancelar transferencias") }
                         var showRecent by remember { mutableStateOf(false) }
                         TextButton(onClick={showRecent=true}) { Text("Historial de transferencias") }
                         if(showRecent) {
@@ -583,7 +568,7 @@ class Main:FragmentActivity() {
                                     app.secrets.put("camera-kind",id)
                                     kind=id
                                     if(cameraEnabled) app.camera(true,wifi)
-                                },{Text(title)},enabled=!busy && batch==null)
+                                },{Text(title)},enabled=!busy)
                             }
                         }
                         DiscoveryButton(discovery){chooseAlbums=true}
@@ -655,12 +640,11 @@ class Main:FragmentActivity() {
                         OutlinedButton(enabled=!busy,onClick={app.refreshLibrary()}) {Text("Recuperar todos los índices")}
                         OutlinedButton(onClick={if(show) show=false else verify {show=true}}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.9.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.9.1 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión")}
                     }
                 }
             }
-            if(busy && tab!=1) Text(progress,Modifier.fillMaxWidth().clickable{app.openQueue.value=true}.padding(8.dp),fontSize=13.sp)
             PhotoBar(tab,tabs,switchTab)
         }
         editing?.let { entry ->
@@ -698,7 +682,7 @@ class Main:FragmentActivity() {
                     Text("Olvidar vínculo en este teléfono")
                 }
             } else Text(if(bin) "Se eliminará ${pending?.name} y sus bloques del destino. Es irreversible." else CloudRemoval.confirmation(1,1,app.vault.retentionDays()))},
-            confirmButton={TextButton(onClick={
+            confirmButton={TextButton(enabled=!busy,onClick={
                 if(logout) app.signOut(forget) else pending?.let { entry ->
                     if(entry.trashed>0) app.task("Borrar"){ delete(entry) }
                     else app.task(CloudRemoval.action){edit(entry,trash=System.currentTimeMillis())}

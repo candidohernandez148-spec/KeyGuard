@@ -158,6 +158,7 @@ internal fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,sl
 @Composable
 private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,slides:Boolean,toggleSlides:()->Unit,removeCloud:(()->Unit)?,close:()->Unit) {
     val context=LocalContext.current
+    val locked=app.vault.uiBusy()
     val goNext by rememberUpdatedState(next)
     val goBack by rememberUpdatedState(previous)
     var attempt by remember { mutableIntStateOf(0) }
@@ -213,7 +214,7 @@ private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit
             IconButton(onClick=close){ Symbol(Mark.Back,"Volver",tint=Color.White) }
             Text(date,Modifier.weight(1f),maxLines=1,color=Color.White,fontSize=15.sp)
             tile.cloud?.let { e->
-                IconButton(enabled=e.trashed==0L,onClick={app.task("Favorito"){star(e)}}) {
+                IconButton(enabled=!locked && e.trashed==0L,onClick={app.task("Favorito"){star(e)}}) {
                     Symbol(Mark.Heart,"Favorito",tint=if(e.uid in favorites) Color(0xFFFFACC2) else Color.White,heavy=e.uid in favorites)
                 }
             }
@@ -321,7 +322,7 @@ private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit
                 }) { Symbol(Mark.Cloud,"Respaldar",tint=Color.White) }
             }
             if(ready && tile.cloud?.privateItem!=true) IconButton(onClick={editingPhoto=true}) {Symbol(Mark.Edit,"Editar",tint=Color.White)}
-            if(removeCloud!=null) IconButton(onClick=removeCloud) { Symbol(Mark.Bin,CloudRemoval.action,tint=Color(0xffffb4a9)) }
+            if(removeCloud!=null) IconButton(enabled=!locked,onClick=removeCloud) { Symbol(Mark.Bin,CloudRemoval.action,tint=if(locked) Color.Gray else Color(0xffffb4a9)) }
             IconButton(enabled=next!=null,onClick={goNext?.invoke()},modifier=Modifier.graphicsLayer(rotationZ=180f)) {
                 Symbol(Mark.Back,"Siguiente",tint=if(next!=null) Color.White else Color.Gray)
             }
@@ -335,7 +336,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     val context=LocalContext.current
     val entries by app.vault.entries.collectAsState()
     val stars by app.vault.stars.collectAsState()
-    val busy by app.vault.busy.collectAsState()
+    val busy=app.vault.uiBusy()
     var local by remember { mutableStateOf<List<LocalMedia>>(emptyList()) }
     var scanned by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -644,11 +645,11 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                 }
                 if(!bin && section!="Privada" && remote.isNotEmpty()) {
                     TextButton(enabled=!busy,onClick={action=CloudRemoval.action}) {
-                        Symbol(Mark.Bin,sizeDp=19,tint=MaterialTheme.colorScheme.error)
-                        Text(" "+CloudRemoval.action,color=MaterialTheme.colorScheme.error)
+                        Symbol(Mark.Bin,sizeDp=19,tint=if(busy) LocalContentColor.current else MaterialTheme.colorScheme.error)
+                        Text(" "+CloudRemoval.action,color=if(busy) LocalContentColor.current else MaterialTheme.colorScheme.error)
                     }
                 }
-                if(remote.size==selected.size && !busy) {
+                if(remote.size==selected.size) {
                     val operations=when {
                         bin -> listOf("Restaurar","Eliminar definitivamente")
                         section=="Privada" -> listOf("Sacar de privada")
@@ -656,7 +657,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                             (if(selected.size==1) listOf("Renombrar") else emptyList())
                     }
                     operations.forEach { label->
-                        TextButton(onClick={
+                        TextButton(enabled=!busy,onClick={
                             input=when(label) { "Renombrar"->remote.single().name; "Álbum"->remote.singleOrNull()?.folder.orEmpty(); else->"" }
                             if(label=="Privada") unlock { action=label } else action=label
                         }) { Text(label) }
@@ -848,7 +849,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             if(pos>0) ({ viewer=tiles[pos-1] }) else null,
             if(pos>=0 && following!=null) ({ viewer=following }) else null,
             slides,{slides=!slides},
-            if(!bin && !busy && section!="Privada" && tile.cloud!=null && pos>=0) ({
+            if(!bin && section!="Privada" && tile.cloud!=null && pos>=0) ({
                 slides=false;viewer=null
                 chosen=setOf(tile.key)
                 action=CloudRemoval.action

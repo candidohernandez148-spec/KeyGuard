@@ -136,6 +136,37 @@ class GalleryTest {
             check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
         }
     }
+    @Test fun transferProgressDoesNotMoveControls() {
+        val app=screen.activity.application as Drive
+        val v=app.vault
+        val old=v.progress.value
+        screen.setContent {
+            MaterialTheme {
+                Column(Modifier.fillMaxSize()) {
+                    TransferHeader(app,1,"Transferencias",0,v.uiBusy(),{})
+                    TransferInfo(app)
+                    Row { TransferButtons(app,true) }
+                    TextButton(onClick={}) { Text("Historial de transferencias") }
+                }
+            }
+        }
+        fun position()=screen.onNodeWithText("Historial de transferencias").fetchSemanticsNode().boundsInRoot
+        try {
+            val anchor=position()
+            repeat(8) { i->
+                screen.runOnIdle {
+                    v.busy.value=i%4!=3
+                    v.progress.value=if(i%2==0) "Subida · bloque $i" else "Descarga · "+"nombre largo ".repeat(16)
+                    v.batch.value=if(i in 1..4) BackupBatch(1,i,6,"source","Cámara",i,6) else null
+                    v.meter.value=if(i%2==0) TransferMeter("archivo".repeat(30),i.toLong(),8L,800000L,60L) else null
+                }
+                Assert.assertEquals(anchor,position())
+            }
+        } finally {
+            screen.runOnIdle {v.busy.value=false;v.meter.value=null;v.batch.value=null;v.progress.value=old}
+        }
+    }
+
     @Test fun navigateSelectSearchAndResize() {
         val drive=screen.activity.application as Drive
         val now=System.currentTimeMillis()
@@ -149,7 +180,7 @@ class GalleryTest {
                 val labels=listOf("Nube","Transferencias","Ajustes","Fotos","Colecciones","Buscar")
                 val state=rememberLazyGridState()
                 Column(Modifier.fillMaxSize()) {
-                    PhotoHeader(tab,labels[tab],0,false,{tab=it},{})
+                    TransferHeader(drive,tab,labels[tab],0,drive.vault.uiBusy(),{tab=it})
                     Box(Modifier.weight(1f)) {
                         key(tab) { Gallery(drive,tab==4,tab==5,state,{},{}) }
                     }
@@ -164,6 +195,19 @@ class GalleryTest {
         screen.onNodeWithText("Videos").performClick()
         screen.onNodeWithContentDescription("Volver").performClick()
         screen.onNodeWithContentDescription("Opciones de vista").performClick()
+        val menuAnchor=screen.onNodeWithText("Años").fetchSemanticsNode().boundsInRoot
+        try {
+            repeat(4) { i->
+                screen.runOnIdle {
+                    drive.vault.busy.value=i%2==0
+                    drive.vault.meter.value=TransferMeter("foto.jpg",i.toLong(),4L,1024L,1L)
+                    drive.vault.batch.value=if(i<3) BackupBatch(1,i,4) else null
+                }
+                Assert.assertEquals(menuAnchor,screen.onNodeWithText("Años").fetchSemanticsNode().boundsInRoot)
+            }
+        } finally {
+            screen.runOnIdle { drive.vault.busy.value=false;drive.vault.meter.value=null;drive.vault.batch.value=null }
+        }
         screen.onNodeWithText("Años").performClick()
         screen.onNodeWithText(java.time.LocalDate.now().year.toString()).assertExists()
         screen.onNodeWithContentDescription("Opciones de vista").performClick()
@@ -171,6 +215,13 @@ class GalleryTest {
         screen.onNodeWithContentDescription("Opciones de vista").performClick()
         screen.onNodeWithText("4 columnas").performClick()
         screen.onNodeWithContentDescription("Seleccionar Hoy").performClick()
+        try {
+            screen.runOnIdle { drive.vault.busy.value=true }
+            screen.onNodeWithText("Álbum").assertExists().assertIsNotEnabled()
+            screen.onNodeWithContentDescription("Cancelar selección").assertExists()
+        } finally { screen.runOnIdle {drive.vault.busy.value=false} }
+        screen.mainClock.advanceTimeBy(650)
+        screen.onNodeWithText("Álbum").assertIsEnabled()
         screen.onNodeWithText("Eliminar de la nube",substring=true).performClick()
         screen.onNodeWithText("No se borrará ningún archivo del teléfono",substring=true).assertExists()
         screen.onNodeWithText("Mover a papelera").assertIsNotEnabled()

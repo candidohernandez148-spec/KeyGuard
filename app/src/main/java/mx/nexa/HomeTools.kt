@@ -45,8 +45,9 @@ suspend fun Drive.monitor() {
     val nm=getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(NotificationChannel("transfers","Transferencias",NotificationManager.IMPORTANCE_LOW))
     combine(vault.busy,vault.paused,vault.meter,vault.batch){ busy,paused,meter,batch->
-        Triple(busy,paused,if(batch!=null && batch.total>0) (100.0*batch.done/batch.total).toInt() else if(meter!=null && meter.total>0) (100.0*meter.done/meter.total).toInt().coerceIn(0,100) else -1)
-    }.distinctUntilChanged().collect { (busy,paused,percent)->
+        Triple(busy || (batch?.total ?: 0)>0,paused,if(batch!=null && batch.total>0) (100.0*batch.done/batch.total).toInt() else if(meter!=null && meter.total>0) (100.0*meter.done/meter.total).toInt().coerceIn(0,100) else -1)
+    }.distinctUntilChanged().collectLatest { (busy,paused,percent)->
+        if(!busy) delay(450)
         if(!busy || !nm.areNotificationsEnabled() || secrets.read("notify-work")!="yes") nm.cancel(701)
         else runCatching {
             val flags=PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT

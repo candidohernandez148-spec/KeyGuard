@@ -41,14 +41,14 @@ fun Diagnostics(app:Drive) {
     val live by app.td.connection.collectAsState()
     val batch by v.batch.collectAsState()
     val checks by v.verified.collectAsState()
-    val busy by v.busy.collectAsState()
+    val busy=v.uiBusy()
     val location by app.td.location.collectAsState()
     val owner=app.td.owner
     val pending=queue.filter { it.owner==owner }
     val progress by v.progress.collectAsState()
     val transfer by v.meter.collectAsState()
     val time={ name:String -> app.secrets.read(v.scopeName(name))?.toLongOrNull()?.let { DateFormat.format("dd/MM/yyyy HH:mm",it).toString() } ?: "Sin registro" }
-    val status=remember(busy,owner,rows,batch) {listOf(
+    val status=remember(busy,owner,rows,batch!=null) {listOf(
         "Último respaldo de fotos" to time("last-backup"),
         "Índice verificado" to time("snapshot-at"),
         "Comprobación del destino" to time("destination-at")
@@ -58,12 +58,12 @@ fun Diagnostics(app:Drive) {
             Text("Diagnóstico",style=MaterialTheme.typography.titleMedium)
             Text("TDLib · $stage · "+if(live=="connectionStateReady") "Conectado" else net)
             Text(location,maxLines=1)
-            if(busy) Text(progress,maxLines=1,fontSize=12.sp)
-            transfer?.takeIf { busy }?.let { Text(android.text.format.Formatter.formatShortFileSize(app,it.speed)+"/s · ${it.seconds}s restantes",fontSize=12.sp) }
+            val detail=transfer?.takeIf { busy }?.let { android.text.format.Formatter.formatShortFileSize(app,it.speed)+"/s · ${it.seconds}s restantes" }
+            Text(if(busy) progress else "Sin transferencias activas",maxLines=1,fontSize=12.sp)
+            Text(detail ?: batch?.let { "Respaldo · ${it.done} de ${it.total} revisados" } ?: " ",maxLines=1,fontSize=12.sp)
             Text("Integridad · "+app.secrets.read(v.scopeName("audit-status")).orEmpty().ifEmpty { "Sin revisión registrada" },fontSize=12.sp)
             Text("${rows.count {it.trashed==0L}} activos · ${checks.size} verificados en esta sesión")
             Text("Cola · ${pending.count { it.state?.isFinished==false }} pendientes · ${pending.count { it.state==androidx.work.WorkInfo.State.FAILED }} fallos")
-            batch?.let {Text("Respaldo · ${it.done} de ${it.total} revisados")}
             status.forEach { (name,date)->Text("$name · $date",fontSize=12.sp) }
             TextButton(enabled=!busy,onClick={app.task("Comprobar permisos"){
                 td.verifyDestination()

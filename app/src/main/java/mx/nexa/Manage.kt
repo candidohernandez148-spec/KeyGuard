@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.*
@@ -19,28 +20,66 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 @Composable
+private fun TransferLine(value:String,primary:Boolean=false) {
+    Text(value.ifBlank { " " },Modifier.fillMaxWidth(),maxLines=1,softWrap=false,
+        overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        color=if(primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        style=MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
 fun TransferInfo(app:Drive) {
-    val m by app.vault.meter.collectAsState()
-    val busy by app.vault.busy.collectAsState()
+    val v=app.vault
+    val item by v.meter.collectAsState()
+    val active by v.busy.collectAsState()
+    val paused by v.paused.collectAsState()
     val network by app.network.state.collectAsState()
-    val report by app.vault.report.collectAsState()
-    Text(network,fontSize=13.sp,color=MaterialTheme.colorScheme.primary)
-    if(report.isNotBlank()) Text(report,fontSize=13.sp)
-    m?.takeIf { busy }?.let { item ->
-        val ratio=if(item.total>0) (item.done.toFloat()/item.total).coerceIn(0f,1f) else 0f
-        val speed=Formatter.formatShortFileSize(app,item.speed)
-        val done=Formatter.formatShortFileSize(app,item.done)
-        val percent=if(item.total>0) "${(100*ratio).toInt()} % · " else ""
-        Text(item.name,maxLines=1)
-        if(item.total>0) LinearProgressIndicator(progress={ratio},modifier=Modifier.fillMaxWidth())
-        Text("$percent$done · $speed/s · ${item.seconds/60} min ${item.seconds%60} s",fontSize=13.sp)
+    val report by v.report.collectAsState()
+    val progress by v.progress.collectAsState()
+    val login by app.loginStatus.collectAsState()
+    val batch by v.batch.collectAsState()
+    val current=item?.takeIf { active }
+    val folder=batch?.takeIf { it.total>0 }
+    val details=current?.let {
+        val speed=Formatter.formatShortFileSize(app,it.speed)
+        val done=Formatter.formatShortFileSize(app,it.done)
+        val percent=if(it.total>0) "${(100.0*it.done/it.total).toInt().coerceIn(0,100)} % · " else ""
+        "$percent$done · $speed/s · ${it.seconds/60} min ${it.seconds%60} s"
     }
+    val ratio=folder?.let { it.done.toFloat()/it.total }
+        ?: current?.takeIf { it.total>0 }?.let { it.done.toFloat()/it.total }
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        TransferLine(network,true)
+        TransferLine(if(paused) "En pausa" else login.ifBlank { progress })
+        TransferLine(folder?.let { "${it.folder} · ${it.folderDone} de ${it.folderTotal}   /   Total ${it.done} de ${it.total}" }
+            ?: current?.name ?: report)
+        Box(Modifier.fillMaxWidth().height(5.dp),contentAlignment=Alignment.Center) {
+            if(active && ratio==null && !paused) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else LinearProgressIndicator(progress={ratio?.coerceIn(0f,1f) ?: 0f},modifier=Modifier.fillMaxWidth())
+        }
+        TransferLine(details ?: if(current!=null || folder!=null) report else "")
+    }
+}
+
+@Composable
+fun TransferButtons(app:Drive,queued:Boolean) {
+    val active by app.vault.busy.collectAsState()
+    val paused by app.vault.paused.collectAsState()
+    OutlinedButton(enabled=active,onClick={
+        if(app.vault.busy.value) app.vault.paused.value=!paused
+    }) {
+        Box(contentAlignment=Alignment.Center) {
+            Text("Reanudar",color=androidx.compose.ui.graphics.Color.Transparent,modifier=Modifier.clearAndSetSemantics {})
+            Text(if(paused) "Reanudar" else "Pausar")
+        }
+    }
+    TextButton(enabled=active || queued,onClick={app.stop()}) { Text("Cancelar transferencias") }
 }
 
 @Composable
 fun ControlPanel(app:Drive,close:()->Unit) {
     val files by app.vault.entries.collectAsState()
-    val busy by app.vault.busy.collectAsState()
+    val busy=app.vault.uiBusy()
     val store=app.secrets
     val v=app.vault
     val report by v.report.collectAsState()
@@ -49,7 +88,6 @@ fun ControlPanel(app:Drive,close:()->Unit) {
     var releaseInfo by remember {mutableStateOf("")}
     val scope=rememberCoroutineScope()
     val error by app.td.error.collectAsState()
-    val progress by v.progress.collectAsState()
     var cache by remember { mutableLongStateOf(0L) }
     var budget by remember { mutableIntStateOf(store.read("limit-cache")?.toIntOrNull() ?: 128) }
     var mobile by remember { mutableIntStateOf(store.read("limit-mobile")?.toIntOrNull() ?: 0) }
@@ -92,9 +130,14 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     IconButton(onClick=close){Symbol(Mark.Back,"Cerrar")}
                     Text("Administrar NexaDrive",fontSize=20.sp,fontWeight=FontWeight.Medium)
                 }
-                if(busy) Text(progress)
-                if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
-                if(report.isNotBlank()) Text(report)
+                var reveal by remember { mutableStateOf(false) }
+                val message=error.ifBlank { report }
+                Text(message.ifBlank { "Estado de la biblioteca" },Modifier.fillMaxWidth().clickable(enabled=message.isNotBlank()){ reveal=true },
+                    style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    color=if(error.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                if(reveal) AlertDialog(onDismissRequest={reveal=false},text={ Text(message) },confirmButton={
+                    TextButton(onClick={reveal=false}) { Text("Cerrar") }
+                })
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                     Diagnostics(app)
                     Toggle("Índice diario en Telegram si hay cambios",store.read("auto-index")=="yes",!busy){app.automaticIndex(it)}
@@ -107,7 +150,9 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     Text("Tamaño original · ${app.td.location.collectAsState().value}",fontSize=14.sp)
                     Text(Formatter.formatFileSize(app,active.sumOf { it.size }),style=MaterialTheme.typography.headlineLarge)
                     Usage(app,stats)
-                    for((label,rows) in stats + mapOf("Duplicados" to dup,"Papelera" to files.filter {it.trashed>0})) {
+                    val categories=remember(stats,dup,files) {stats+mapOf("Duplicados" to dup,"Papelera" to files.filter {it.trashed>0})}
+                    for(label in listOf("Fotos","Videos","Documentos","Duplicados","Papelera")) {
+                        val rows=categories[label].orEmpty()
                         Row {
                             Text("$label · ${rows.size}",Modifier.weight(1f))
                             Text(Formatter.formatShortFileSize(app,rows.sumOf { it.size }))
@@ -225,6 +270,7 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     var history by remember {mutableStateOf(false)}
                     TextButton(onClick={history=!history}) {Text(if(history) "Ocultar novedades" else "Historial de novedades")}
                     if(history) {
+                        Text("0.9.1 · Controles estables durante cargas y descargas.")
                         Text("0.9.0 · Calendario con fotos, archivo, subálbumes, filtros de tamaño y progreso de respaldo por carpeta.")
                         Text("0.8.3 · Nueva galería, accesos rápidos y navegación compacta.")
                         Text("0.8.2 · Recuperación de fotos y reintentos en el visor.")

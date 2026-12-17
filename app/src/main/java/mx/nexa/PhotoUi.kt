@@ -107,8 +107,8 @@ fun PhotoHeader(tab:Int,label:String,waiting:Int,busy:Boolean,onTab:(Int)->Unit,
             letterSpacing=(-.7).sp,maxLines=1,overflow=TextOverflow.Ellipsis)
         if(tab!=1) IconButton(onClick={onTab(1)}) {
             BadgedBox(badge={if(waiting>0) Badge { Text(if(waiting>99) "99+" else waiting.toString()) }}) {
-                Box(contentAlignment=Alignment.Center) {
-                    Symbol(Mark.Transfer,"Transferencias",if(busy) 17 else 22,if(busy) colors.primary else colors.onSurface)
+                Box(Modifier.size(34.dp),contentAlignment=Alignment.Center) {
+                    Symbol(Mark.Transfer,"Transferencias",20,colors.onSurface)
                     if(busy) {
                         if(fraction==null) CircularProgressIndicator(Modifier.size(32.dp),strokeWidth=2.dp)
                         else CircularProgressIndicator(progress={fraction.coerceIn(0f,1f)},modifier=Modifier.size(32.dp),strokeWidth=2.dp)
@@ -148,4 +148,30 @@ fun PhotoBar(tab:Int,labels:List<String>,change:(Int)->Unit) {
 fun SectionTitle(title:String) {
     HorizontalDivider(Modifier.padding(top=6.dp),color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
     Text(title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,letterSpacing=(-.25).sp)
+}
+
+// Keep presentation steady across the short gaps between consecutive workers.
+// Never delay the lock itself or use this grace period for worker scheduling.
+@Composable
+internal fun Vault.uiBusy():Boolean {
+    val running by busy.collectAsState()
+    val folderActive by remember(this) { kotlinx.coroutines.flow.combine(batch,busy) { b,active ->
+        active || (b?.total ?: 0)>0
+    } }.collectAsState(initial=busy.value || (batch.value?.total ?: 0)>0)
+    val active=running || folderActive
+    var held by remember(this) { mutableStateOf(active) }
+    LaunchedEffect(active) {
+        if(!active && held) kotlinx.coroutines.delay(450)
+        held=active
+    }
+    return active || held
+}
+
+@Composable
+internal fun TransferHeader(app:Drive,tab:Int,label:String,waiting:Int,busy:Boolean,onTab:(Int)->Unit) {
+    val batch by app.vault.batch.collectAsState()
+    val meter by app.vault.meter.collectAsState()
+    val ratio=batch?.takeIf { it.total>0 }?.let { it.done.toFloat()/it.total }
+        ?: meter?.takeIf { it.total>0 }?.let { it.done.toFloat()/it.total }
+    PhotoHeader(tab,label,waiting,busy,onTab,{app.refresh()},ratio)
 }
