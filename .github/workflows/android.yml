@@ -165,14 +165,50 @@ jobs:
           printf %s "$STORE" | tr -d '[:space:]' | base64 --decode > "$store"
           tools=$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)")
           apk=NexaDrive-arm64.apk
-          "$tools/apksigner" sign --ks "$store" --ks-pass env:PASSWORD --ks-key-alias "$SIGN_ALIAS" --key-pass env:SIGN_PASSWORD --out "$apk" app-release-unsigned.apk
-          "$tools/apksigner" verify --print-certs "$apk" > identity
+          "$tools/apksigner" sign --v2-signing-enabled true --ks "$store" --ks-pass env:PASSWORD --ks-key-alias "$SIGN_ALIAS" --key-pass env:SIGN_PASSWORD --out "$apk" app-release-unsigned.apk
+          "$tools/apksigner" verify --verbose "$apk"
           "$tools/zipalign" -c -P 16 4 "$apk"
-          keytool -exportcert -keystore "$store" -storepass:env PASSWORD -alias "$SIGN_ALIAS" -file "$RUNNER_TEMP/signer.der" 2>/dev/null
-          expected=$(sha256sum "$RUNNER_TEMP/signer.der" | cut -d' ' -f1)
-          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
-          grep -Fx "Signer #1 certificate SHA-256 digest: $expected" identity
-          [[ $(grep -cE '^Signer #[0-9]+ certificate SHA-256 digest:' identity) == 1 ]]
+          keytool -exportcert -keystore "$store" -storepass:env PASSWORD -alias "$SIGN_ALIAS" -file "$RUNNER_TEMP/signer.der" || {
+            echo "::error::No se pudo leer el certificado público del alias."
+            exit 1
+          }
+          # apksigner checks the signatures. Compare the DER bytes of the verified v2 signer.
+          python3 - "$apk" "$RUNNER_TEMP/signer.der" <<'PY'
+          import hashlib, pathlib, struct, sys, zipfile
+          apk, expected = (pathlib.Path(p) for p in sys.argv[1:])
+          with zipfile.ZipFile(apk) as z:
+              cd = z.start_dir
+          data = apk.read_bytes()
+          def check(ok):
+              if not ok:
+                  sys.exit("Firma APK v2 incompleta o certificado distinto al del alias")
+          def records(buf):
+              while buf:
+                  n, = struct.unpack_from("<I", buf)
+                  check(n <= len(buf)-4)
+                  yield buf[4:4+n]
+                  buf = buf[4+n:]
+          size, magic = struct.unpack_from("<Q16s", data, cd-24)
+          check(magic == b"APK Sig Block 42" and 24 <= size <= cd-8)
+          pos = cd-size
+          check(struct.unpack_from("<Q", data, pos-8)[0] == size)
+          blocks = []
+          while pos < cd-24:
+              length, tag = struct.unpack_from("<QI", data, pos)
+              check(4 <= length <= cd-24-pos-8)
+              if tag == 0x7109871a:
+                  blocks.append(data[pos+12:pos+8+length])
+              pos += 8+length
+          check(pos == cd-24)
+          block, = blocks
+          signers, = records(block)
+          signer, = records(signers)
+          signed, signatures, key = records(signer)
+          digests, certs, *_ = records(signed)
+          cert = next(records(certs))
+          check(cert == expected.read_bytes())
+          print("SHA256 signer:", hashlib.sha256(cert).hexdigest())
+          PY
           "$tools/aapt" dump badging "$apk" > package-info
           grep -F "package: name='mx.nexa.drive.android'" package-info
           version=$(sed -n "s/^package: .*versionName='\\([^']*\\)'.*/\\1/p" package-info)
