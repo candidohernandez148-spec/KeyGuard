@@ -71,26 +71,28 @@ private fun PhotoTile(tile:Tile,app:Drive,selected:Boolean,click:()->Unit,hold:(
             }.build()
     }
     val colors=MaterialTheme.colorScheme
+    val hasPreview=tile.local!=null || bytes!=null
     val inset by animateDpAsState(if(selected) 6.dp else 0.dp,tween(145),label="Selección de foto")
     val shape=RoundedCornerShape(if(cover) 15.dp else 3.dp+inset)
     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(shape)
         .background(if(selected) colors.primaryContainer else colors.surfaceVariant)
         .combinedClickable(onClick=click,onLongClick=hold)
         .semantics { if(selected) stateDescription="Seleccionada" }) {
-        if(tile.local!=null || bytes!=null) AsyncImage(request,tile.name,
+        if(hasPreview) AsyncImage(request,tile.name,
             Modifier.fillMaxSize().padding(inset).clip(shape),contentScale=ContentScale.Crop)
         else Column(Modifier.align(Alignment.Center).padding(6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
             Symbol(if(tile.video) Mark.Play else Mark.Photos,sizeDp=26,tint=colors.onSurfaceVariant)
             Text(tile.name,maxLines=1,fontSize=11.sp,overflow=TextOverflow.Ellipsis)
         }
         if(!cover && !selected && (star || tile.video || status.isNotEmpty() || tile.local==null)) {
+            val ink=if(hasPreview) Color.White else colors.onSurfaceVariant
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().drawWithCache {
                 val shade=Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(alpha=.56f)))
-                onDrawBehind { drawRect(shade) }
+                onDrawBehind { if(hasPreview) drawRect(shade) }
             }.padding(start=6.dp,end=6.dp,top=14.dp,bottom=5.dp),
                 horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
-                if(star) Symbol(Mark.Heart,"Favorito",15,Color.White,true)
-                if(tile.video) Symbol(Mark.Play,"Video",15,Color.White)
+                if(star) Symbol(Mark.Heart,"Favorito",15,ink,true)
+                if(tile.video) Symbol(Mark.Play,"Video",15,ink)
                 Spacer(Modifier.weight(1f))
                 val mark=when(status) {
                     "Verificada" -> Mark.Check
@@ -100,7 +102,7 @@ private fun PhotoTile(tile:Tile,app:Drive,selected:Boolean,click:()->Unit,hold:(
                     "Error" -> Mark.Info
                     else -> if(tile.local==null) Mark.Cloud else null
                 }
-                if(mark!=null) Symbol(mark,status.ifEmpty { "En la nube" },15,if(status=="Error") Color(0xffffb4a9) else Color.White,true)
+                if(mark!=null) Symbol(mark,status.ifEmpty { "En la nube" },15,if(status=="Error") Color(0xffffb4a9) else ink,true)
             }
         }
         if(tile.cloud!=null && tile.cloud.trashed>0) {
@@ -529,15 +531,16 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             }
         }
         if(!searching && !collections && selected.isEmpty() && section==home) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=14.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                listOf("Favoritos" to Mark.Heart,"Videos" to Mark.Video,"Sin copia" to Mark.Phone,
-                    "Recuerdos" to Mark.Clock,"Nube" to Mark.Cloud).forEach { (name,icon) ->
+            Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                listOf("Favoritos" to Mark.Heart,"Videos" to Mark.Video,"Sin copia" to Mark.Phone).forEach { (name,icon) ->
                     Surface(onClick={section=name},shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceContainer,
-                        modifier=Modifier.padding(vertical=5.dp)) {
-                        Row(Modifier.padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,
-                            horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-                            Symbol(icon,sizeDp=17,tint=MaterialTheme.colorScheme.primary)
-                            Text(name,style=MaterialTheme.typography.labelLarge)
+                        modifier=Modifier.weight(1f)) {
+                        Row(Modifier.heightIn(min=40.dp).padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.spacedBy(5.dp,Alignment.CenterHorizontally)) {
+                            if(androidx.compose.ui.platform.LocalDensity.current.fontScale<=1.1f)
+                                Symbol(icon,sizeDp=16,tint=MaterialTheme.colorScheme.primary)
+                            Text(name,style=MaterialTheme.typography.labelMedium,fontSize=12.sp,maxLines=2,
+                                textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                 }
@@ -545,7 +548,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
         }
         if(!allowed || !fullAccess) {
             TextButton(onClick={permission.launch(photoPermissions())},modifier=Modifier.padding(horizontal=6.dp)) {
-                Text(if(allowed) "Acceso parcial · Ampliar selección" else "Mostrar fotos y videos del teléfono")
+                Text(if(allowed) "Ampliar acceso a fotos" else "Permitir acceso a fotos y videos")
             }
         }
         if(bin) Text("Solo Telegram · Los días restantes aparecen en cada copia.",Modifier.padding(horizontal=16.dp),fontSize=13.sp)
@@ -624,7 +627,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
         }
         if(albumList) {
             val albums=remember(tiles){tiles.groupBy { it.album }.toList()}
-            LazyVerticalGrid(GridCells.Adaptive(146.dp),modifier=Modifier.testTag(if(albums.isEmpty()) "album-empty" else "album-grid"),state=state,contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
+            LazyVerticalGrid(GridCells.Adaptive(132.dp),modifier=Modifier.testTag(if(albums.isEmpty()) "album-empty" else "album-grid"),state=state,contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
                 horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 val actions=listOf("Recuerdos" to Mark.Clock,"Videos" to Mark.Video,"Favoritos" to Mark.Heart,"Papelera" to Mark.Bin,"Privada" to Mark.Lock,"Duplicados" to Mark.Copies,"Calendario" to Mark.Calendar,"Capturas" to Mark.Phone)
                 items(actions.size) { i->
@@ -634,9 +637,9 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                         else if(title=="Privada") unlock {privateOpen=true;section=title}
                         else section=title
                     },shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceContainer) {
-                        Row(Modifier.heightIn(min=52.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Row(Modifier.heightIn(min=50.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
                             Symbol(mark,sizeDp=22,tint=MaterialTheme.colorScheme.primary)
-                            Text(title,Modifier.padding(start=10.dp),fontSize=14.sp,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(title,Modifier.padding(start=8.dp),fontSize=14.sp,fontWeight=FontWeight.Medium,maxLines=2,overflow=TextOverflow.Ellipsis)
                         }
                     }
                 }
