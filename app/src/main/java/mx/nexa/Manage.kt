@@ -131,11 +131,11 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     Text("Administrar NexaDrive",fontSize=20.sp,fontWeight=FontWeight.Medium)
                 }
                 var reveal by remember { mutableStateOf(false) }
-                val message=error.ifBlank { report }
-                Text(message.ifBlank { "Estado de la biblioteca" },Modifier.fillMaxWidth().clickable(enabled=message.isNotBlank()){ reveal=true },
+                val panelStatus=error.ifBlank { report }
+                Text(panelStatus.ifBlank { "Estado de la biblioteca" },Modifier.fillMaxWidth().clickable(enabled=panelStatus.isNotBlank()){ reveal=true },
                     style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     color=if(error.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                if(reveal) AlertDialog(onDismissRequest={reveal=false},text={ Text(message) },confirmButton={
+                if(reveal) AlertDialog(onDismissRequest={reveal=false},text={ Text(panelStatus) },confirmButton={
                     TextButton(onClick={reveal=false}) { Text("Cerrar") }
                 })
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)) {
