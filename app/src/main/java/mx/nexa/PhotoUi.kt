@@ -1,6 +1,11 @@
 package mx.nexa
 
 import androidx.compose.foundation.*
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -49,6 +54,17 @@ enum class Mark(val svg:String) {
     Play("M7 4L20 12L7 20Z"),
     Close("M5 5L19 19 M19 5L5 19"),
     Plus("M4 12H20 M12 4V20"),
+    Settings("M3 6H8 M12 6H21 M3 18H12 M16 18H21 M3 12H14 M18 12H21 M8 6A2 2 0 1 0 12 6A2 2 0 1 0 8 6 M14 12A2 2 0 1 0 18 12A2 2 0 1 0 14 12 M12 18A2 2 0 1 0 16 18A2 2 0 1 0 12 18"),
+    Transfer("M7 20V4L3 8 M7 4L11 8 M17 4V20L13 16 M17 20L21 16"),
+    Clock("M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12 M12 7V12L15 14"),
+    Phone("M7 2H17Q19 2 19 4V20Q19 22 17 22H7Q5 22 5 20V4Q5 2 7 2 M11 18H13"),
+    Calendar("M5 5H19Q21 5 21 7V19Q21 21 19 21H5Q3 21 3 19V7Q3 5 5 5 M3 10H21 M8 3V7 M16 3V7 M8 15H10"),
+    Video("M4 6H14Q16 6 16 8V16Q16 18 14 18H4Q2 18 2 16V8Q2 6 4 6 M16 10L22 7V17L16 14"),
+    Pause("M9 5V19 M15 5V19"),
+    Edit("M4 16L16 4Q17 3 18 4L20 6Q21 7 20 8L8 20L3 21Z M14 6L18 10"),
+    Expand("M3 9V4H9 M15 4H21V9 M3 15V20H9 M15 20H21V15"),
+    Info("M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12 M12 11V16 M12 7.5V8"),
+    View("M4 4H10V10H4Z M14 4H20V10H14Z M4 14H10V20H4Z M14 14H20V20H14Z"),
     Sync("M4 10A8 8 0 0 1 18 7L20 9M20 4V9H15 M20 14A8 8 0 0 1 6 17L4 15 M4 20V15H9")
 }
 @Composable
@@ -63,37 +79,73 @@ fun Symbol(mark:Mark,label:String?=null,sizeDp:Int=24,tint:Color=LocalContentCol
 }
 
 @Composable
+fun DriveWordmark(modifier:Modifier=Modifier) {
+    val colors=MaterialTheme.colorScheme
+    Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        Canvas(Modifier.size(32.dp)) {
+            val u=size.width/32f
+            drawRoundRect(colors.primary,cornerRadius=androidx.compose.ui.geometry.CornerRadius(10*u))
+            fun stroke(x:Float,y:Float,xx:Float,yy:Float,opacity:Float=1f) =
+                drawLine(colors.onPrimary.copy(alpha=opacity),Offset(x*u,y*u),Offset(xx*u,yy*u),3.4f*u,StrokeCap.Round)
+            stroke(8.5f,22f,8.5f,10f,.72f)
+            stroke(23.5f,22f,23.5f,10f,.72f)
+            stroke(8.5f,10f,23.5f,22f)
+        }
+        Text("NexaDrive",fontSize=22.sp,letterSpacing=(-.8).sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
 fun PhotoHeader(tab:Int,label:String,waiting:Int,busy:Boolean,onTab:(Int)->Unit,sync:()->Unit,fraction:Float?=null) {
     val colors=MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
-        if(tab==1 || tab==2) IconButton(onClick={onTab(3)}) { Symbol(Mark.Back,"Volver") }
-        Text(if(tab==3) "NexaDrive" else label,Modifier.weight(1f).padding(start=if(tab==1 || tab==2) 0.dp else 10.dp),
-            color=colors.onSurface,fontSize=22.sp,fontWeight=FontWeight.Medium,letterSpacing=(-0.5).sp,
-            maxLines=1,overflow=TextOverflow.Ellipsis)
+    val secondary=tab==1 || tab==2
+    Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(start=if(secondary) 4.dp else 18.dp,end=6.dp),
+        verticalAlignment=Alignment.CenterVertically) {
+        if(secondary) IconButton(onClick={onTab(3)}) { Symbol(Mark.Back,"Volver") }
+        if(tab==3) DriveWordmark(Modifier.weight(1f))
+        else Text(label,Modifier.weight(1f),fontSize=23.sp,fontWeight=FontWeight.SemiBold,
+            letterSpacing=(-.7).sp,maxLines=1,overflow=TextOverflow.Ellipsis)
         if(tab!=1) IconButton(onClick={onTab(1)}) {
-            BadgedBox(badge={if(waiting>0) Badge { Text(waiting.toString()) }}) {
-                if(busy) CircularProgressIndicator(Modifier.size(21.dp),strokeWidth=2.dp)
-                else Symbol(Mark.Cloud,"Transferencias")
+            BadgedBox(badge={if(waiting>0) Badge { Text(if(waiting>99) "99+" else waiting.toString()) }}) {
+                Box(contentAlignment=Alignment.Center) {
+                    Symbol(Mark.Transfer,"Transferencias",if(busy) 17 else 22,if(busy) colors.primary else colors.onSurface)
+                    if(busy) {
+                        if(fraction==null) CircularProgressIndicator(Modifier.size(32.dp),strokeWidth=2.dp)
+                        else CircularProgressIndicator(progress={fraction.coerceIn(0f,1f)},modifier=Modifier.size(32.dp),strokeWidth=2.dp)
+                    }
+                }
             }
         }
-        if(tab==2 || tab==1) IconButton(enabled=!busy,onClick=sync){Symbol(Mark.Sync,"Sincronizar")}
-        if(tab!=2) IconButton(onClick={onTab(2)},modifier=Modifier.semantics { contentDescription="Ajustes" }) {
-            if(fraction!=null) CircularProgressIndicator(progress={fraction.coerceIn(0f,1f)},modifier=Modifier.size(43.dp),strokeWidth=3.dp)
-            Box(Modifier.size(34.dp).background(Color(0xFF365EB0),CircleShape),contentAlignment=Alignment.Center) {
-                Text("N",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Medium)
+        if(secondary) IconButton(enabled=!busy,onClick=sync){Symbol(Mark.Sync,"Sincronizar")}
+        if(tab!=2) IconButton(onClick={onTab(2)}) { Symbol(Mark.Settings,"Ajustes",23) }
+    }
+}
+
+private val destinations=listOf(3 to Mark.Photos,4 to Mark.Albums,5 to Mark.Search,0 to Mark.Cloud)
+
+@Composable
+fun PhotoBar(tab:Int,labels:List<String>,change:(Int)->Unit) {
+    val c=MaterialTheme.colorScheme
+    HorizontalDivider(color=c.outlineVariant.copy(alpha=.48f),thickness=.5.dp)
+    Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal=4.dp)) {
+        for((i,mark) in destinations) {
+            val active=tab==i
+            val ink by animateColorAsState(if(active) c.primary else c.onSurfaceVariant,tween(160),label="Destino")
+            val fill by animateFloatAsState(if(active) 1f else 0f,tween(180),label="Selección")
+            Column(Modifier.weight(1f).selectable(active,role=Role.Tab,onClick={ if(!active) change(i) })
+                .padding(vertical=9.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                Box(Modifier.size(54.dp,30.dp).background(c.primary.copy(alpha=.12f*fill),CircleShape),contentAlignment=Alignment.Center) {
+                    Symbol(mark,sizeDp=22,tint=ink,heavy=active)
+                }
+                Text(labels[i],color=ink,fontSize=12.sp,lineHeight=19.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
+                    fontWeight=if(active) FontWeight.SemiBold else FontWeight.Medium)
             }
         }
     }
 }
 
 @Composable
-fun PhotoBar(tab:Int,labels:List<String>,change:(Int)->Unit) {
-    val colors=MaterialTheme.colorScheme
-    NavigationBar(containerColor=colors.surfaceContainer,tonalElevation=0.dp,windowInsets=WindowInsets(0,0,0,0)) {
-        for((i,mark) in listOf(3 to Mark.Photos,4 to Mark.Albums,5 to Mark.Search,0 to Mark.Cloud)) {
-            NavigationBarItem(selected=tab==i,onClick={change(i)},
-                icon={Symbol(mark,heavy=tab==i)},label={Text(labels[i],fontSize=11.sp,maxLines=1,fontWeight=if(tab==i) FontWeight.SemiBold else FontWeight.Normal)},
-                colors=NavigationBarItemDefaults.colors(indicatorColor=colors.primaryContainer,selectedIconColor=colors.onPrimaryContainer))
-        }
-    }
+fun SectionTitle(title:String) {
+    HorizontalDivider(Modifier.padding(top=6.dp),color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
+    Text(title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,letterSpacing=(-.25).sp)
 }

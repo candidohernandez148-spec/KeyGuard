@@ -108,15 +108,21 @@ fun rememberDiscovery(active:Boolean):Discovery {
 @Composable
 fun DiscoveryButton(state:Discovery,open:()->Unit) {
     val count=state.folders.size
-    OutlinedButton(onClick=open,modifier=Modifier.fillMaxWidth().padding(horizontal=14.dp)) {
-        Symbol(Mark.Folder,sizeDp=20)
-        Spacer(Modifier.width(8.dp))
-        Text(when {
-            state.loading -> "Buscando carpetas…"
-            count==0 -> "Elegir carpetas para respaldar"
-            count==1 -> "Elegir respaldo · 1 carpeta detectada"
-            else -> "Elegir respaldo · $count carpetas detectadas"
-        })
+    Surface(onClick=open,modifier=Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=4.dp),
+        color=MaterialTheme.colorScheme.primaryContainer,shape=RoundedCornerShape(16.dp)) {
+        Row(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Symbol(Mark.Folder,sizeDp=24)
+            Column(Modifier.weight(1f)) {
+                Text("Carpetas de respaldo",style=MaterialTheme.typography.titleSmall)
+                Text(when {
+                    state.loading -> "Buscando carpetas…"
+                    count==0 -> "Configura el acceso a tus fotos"
+                    count==1 -> "1 carpeta detectada"
+                    else -> "$count carpetas detectadas"
+                },style=MaterialTheme.typography.bodySmall)
+            }
+            Text("Elegir",style=MaterialTheme.typography.labelLarge)
+        }
     }
 }
 

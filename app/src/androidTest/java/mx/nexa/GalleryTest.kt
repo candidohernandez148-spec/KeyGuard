@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.json.*
@@ -128,6 +129,13 @@ class GalleryTest {
             Assert.assertTrue(wireless)
         }
     }
+    private fun snapshot(name:String) {
+        if(android.os.Build.VERSION.SDK_INT<26) return
+        val bitmap=screen.onRoot().captureToImage().asAndroidBitmap()
+        screen.activity.openFileOutput(name+".png",Context.MODE_PRIVATE).use {
+            check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+        }
+    }
     @Test fun navigateSelectSearchAndResize() {
         val drive=screen.activity.application as Drive
         val now=System.currentTimeMillis()
@@ -152,6 +160,9 @@ class GalleryTest {
         screen.runOnIdle { drive.vault.entries.value=data }
         screen.waitUntil(10000) { screen.onAllNodesWithText("Hoy").fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithText("Hoy").assertIsDisplayed()
+        snapshot("gallery")
+        screen.onNodeWithText("Videos").performClick()
+        screen.onNodeWithContentDescription("Volver").performClick()
         screen.onNodeWithContentDescription("Opciones de vista").performClick()
         screen.onNodeWithText("Años").performClick()
         screen.onNodeWithText(java.time.LocalDate.now().year.toString()).assertExists()
@@ -171,6 +182,7 @@ class GalleryTest {
         screen.onNodeWithText("Colecciones").performClick()
         screen.onNodeWithText("Favoritos").assertIsDisplayed()
         screen.waitUntil(10000) { screen.onAllNodesWithTag("album-grid").fetchSemanticsNodes().isNotEmpty() }
+        snapshot("albums")
         screen.onNodeWithTag("album-grid").performScrollToKey("Cancún")
         screen.onNodeWithText("Cancún").assertIsDisplayed().performClick()
         screen.onNodeWithContentDescription("Volver").performClick()

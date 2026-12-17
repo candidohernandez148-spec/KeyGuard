@@ -97,12 +97,12 @@ fun AccessScreen(app:Drive,stage:String) {
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=6.dp,vertical=12.dp),
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Box(Modifier.size(84.dp).background(colors.primaryContainer,CircleShape),contentAlignment=Alignment.Center) {
-            Symbol(if(phone) Mark.Cloud else Mark.Lock,sizeDp=39,tint=colors.onPrimaryContainer)
+        Box(Modifier.size(68.dp).background(colors.primaryContainer,CircleShape),contentAlignment=Alignment.Center) {
+            Symbol(if(phone) Mark.Cloud else Mark.Lock,sizeDp=32,tint=colors.onPrimaryContainer)
         }
         Text(title,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.SemiBold,textAlign=TextAlign.Center)
         Text(when {
-            phone->"Conecta tu cuenta de Telegram a NexaDrive. Para México escribe 10 dígitos. Para otro país incluye el prefijo internacional."
+            phone->"Usa tu número de Telegram. En México son 10 dígitos. Para otro país incluye el prefijo internacional."
             password->"Escribe tu contraseña de Telegram."+(if(info.hint.isBlank()) "" else " Pista · "+info.hint)
             mail->"Telegram solicita una dirección de correo para verificar tu cuenta."
             else->info.instruction

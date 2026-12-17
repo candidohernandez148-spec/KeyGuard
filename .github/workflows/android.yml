@@ -135,6 +135,15 @@ jobs:
             timeout 180s adb shell am instrument -w -r mx.nexa.drive.android.uitest.test/androidx.test.runner.AndroidJUnitRunner | tee results.txt
             adb logcat -d -t 3000 -s TestRunner:I NexaTest:I AndroidRuntime:E | tail -100
             grep -F 'OK (5 tests)' results.txt
+            adb exec-out run-as mx.nexa.drive.android.uitest cat files/gallery.png > gallery.png
+            adb exec-out run-as mx.nexa.drive.android.uitest cat files/albums.png > albums.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UI-emulador
+          retention-days: 3
+          path: |
+            gallery.png
+            albums.png
   distribution:
     needs: install
     if: github.ref == 'refs/heads/main' && (vars.NEXA_DISTRIBUTION == 'enabled' || vars.NEXA_DISTRIBUTION == '') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -207,6 +216,7 @@ jobs:
           digests, certs, *_ = records(signed)
           cert = next(records(certs))
           check(cert == expected.read_bytes())
+          check(hashlib.sha256(cert).hexdigest() == "2d4d590d9bb82d7bdcaec6cf9a4ff8b0433a0b92ca633b319b88bd52aac1aa0d")
           print("SHA256 signer:", hashlib.sha256(cert).hexdigest())
           PY
           "$tools/aapt" dump badging "$apk" > package-info

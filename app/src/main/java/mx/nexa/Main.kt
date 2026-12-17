@@ -15,6 +15,8 @@ import androidx.biometric.BiometricPrompt
 import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -99,7 +101,13 @@ class Main:FragmentActivity() {
                 2->if(dark) Color(0xffcdb7ff) else Color(0xff6536ad)
                 else->scheme.primary
             }
-            MaterialTheme(colorScheme=scheme.copy(background=canvas,surface=canvas,primary=color)) {
+            MaterialTheme(
+                colorScheme=scheme.copy(background=canvas,surface=canvas,primary=color,
+                    onPrimary=if(accent==0) scheme.onPrimary else if(dark) Color(0xff15212a) else Color.White,
+                    primaryContainer=if(accent==0) scheme.primaryContainer else androidx.compose.ui.graphics.lerp(canvas,color,.16f),
+                    onPrimaryContainer=if(accent==0) scheme.onPrimaryContainer else color),
+                shapes=Shapes(extraSmall=RoundedCornerShape(8.dp),small=RoundedCornerShape(12.dp),
+                    medium=RoundedCornerShape(16.dp),large=RoundedCornerShape(22.dp),extraLarge=RoundedCornerShape(26.dp))) {
                 Surface(Modifier.fillMaxSize()) {
                     val diagnostic by app.diagnostic.collectAsState()
                     val error by app.td.error.collectAsState()
@@ -108,7 +116,7 @@ class Main:FragmentActivity() {
                     val pin by app.pin.collectAsState()
                     val browsing=stage=="Listo" && ready && (!pin || unlocked)
                     Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal=if(browsing) 0.dp else 18.dp)) {
-                        if(!browsing) Text("NexaDrive",Modifier.padding(vertical=20.dp),fontWeight=FontWeight.Medium,fontSize=25.sp)
+                        if(!browsing) DriveWordmark(Modifier.padding(vertical=18.dp))
                         diagnostic?.let { Text(it,Modifier.clickable { app.diagnostic.value=null },color=scheme.error) }
                         if(error.isNotBlank()) Text(error,Modifier.fillMaxWidth().clickable{app.td.error.value=""}.padding(8.dp),color=scheme.error)
                         when {
@@ -135,11 +143,11 @@ class Main:FragmentActivity() {
         var hash by remember { mutableStateOf("") }
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
             Spacer(Modifier.height(22.dp))
-            Text(stage,style=MaterialTheme.typography.headlineMedium)
+            Text(if(stage=="Configurar API") "Conecta Telegram" else stage,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold,letterSpacing=(-.8).sp)
             if(stage=="Conectando" || stage=="Cerrando") LinearProgressIndicator()
             else if(stage=="Configurar API") {
-                    Text("Cliente independiente que usa la API de Telegram. Los archivos cifrados se guardan en Mensajes guardados.")
-                    TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://my.telegram.org/apps")))}) { Text("Obtener credenciales en Telegram ↗") }
+                    Text("NexaDrive es un cliente independiente. Introduce tus credenciales de la API de Telegram para empezar.")
+                    TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://my.telegram.org/apps")))}) { Text("Obtener credenciales en Telegram") }
                     Field("API ID",value){value=it}
                     Field("API Hash",hash,true){hash=it}
                 Button(modifier=Modifier.fillMaxWidth(),enabled=value.isNotBlank() && hash.isNotBlank(),onClick={
@@ -357,7 +365,7 @@ class Main:FragmentActivity() {
             confirmButton={TextButton(onClick={confirmRestore=false;tree.launch(null)}){Text("Elegir carpeta")}},
             dismissButton={TextButton(onClick={confirmRestore=false;restoreSet=emptyList()}){Text("Cancelar")}})
         var sort by remember { mutableIntStateOf(0) }
-        val tabs=listOf("Nube","Transferencias","Ajustes","Fotos","Colecciones","Buscar")
+        val tabs=remember { listOf("Nube","Transferencias","Ajustes","Fotos","Colecciones","Buscar") }
         val switchTab:(Int)->Unit={ tab=it;show=false;invite="" }
         val timelineState=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         Column(Modifier.fillMaxSize()) {
@@ -374,7 +382,7 @@ class Main:FragmentActivity() {
             val gallery=tab in 3..5
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal=if(gallery) 0.dp else 16.dp),
                 verticalArrangement=Arrangement.spacedBy(if(gallery) 0.dp else 10.dp)) {
-                if(tab==0) Text(location,maxLines=1,fontSize=13.sp)
+
                 when(tab) {
                     3,4,5 -> key(tab,app.td.saved,app.td.owner) {
                         Gallery(app,tab==4,tab==5,timelineState,{callback ->verify(callback)}) { path ->
@@ -383,16 +391,22 @@ class Main:FragmentActivity() {
                         }
                     }
                     0 -> {
-                        Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
-                            Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(Formatter.formatFileSize(this@Main,entries.sumOf { it.size }),style=MaterialTheme.typography.titleLarge)
-                                    Text("${entries.size} archivos · AES-256",fontSize=13.sp)
+                        val totalSize=remember(entries) { entries.sumOf { it.size } }
+                        Surface(shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.surfaceContainer) {
+                            Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f).padding(end=8.dp)) {
+                                    Text(location,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+                                    Text(Formatter.formatFileSize(this@Main,totalSize),fontSize=27.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.7).sp)
+                                    Text(if(entries.size==1) "1 archivo" else "${entries.size} archivos",style=MaterialTheme.typography.bodySmall)
                                 }
-                                Button(enabled=!bin,onClick={picker.launch(arrayOf("*/*"))}){Text("+ Subir")}
+                                Button(enabled=!bin,onClick={picker.launch(arrayOf("*/*"))},contentPadding=PaddingValues(horizontal=16.dp)) {
+                                    Symbol(Mark.Plus,sizeDp=18)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Subir")
+                                }
                             }
                         }
-                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(onClick={panel=true}) {Text("Almacenamiento")}
                             TextButton(onClick={tab=1}) {Text("Transferencias")}
                             TextButton(onClick={tab=2}) {Text("Respaldo")}
@@ -504,10 +518,15 @@ class Main:FragmentActivity() {
                         }
                     }
                     else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Button(onClick={panel=true},modifier=Modifier.fillMaxWidth()){Text("Almacenamiento y recuperación")}
+                        Surface(onClick={panel=true},color=MaterialTheme.colorScheme.surfaceContainer,shape=RoundedCornerShape(16.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Symbol(Mark.Lock,tint=MaterialTheme.colorScheme.primary)
+                                Text("Almacenamiento y recuperación",Modifier.weight(1f),fontWeight=FontWeight.Medium)
+                            }
+                        }
                         Text(app.network.state.collectAsState().value,fontSize=13.sp)
-                        Text("Apariencia",fontWeight=FontWeight.Bold)
-                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        SectionTitle("Apariencia")
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             listOf("Sistema","Claro","Oscuro","AMOLED").forEachIndexed { n,name->
                                 FilterChip(mode==n,{mode=n;getSharedPreferences("appearance",0).edit().putInt("mode",n).apply()},{Text(name)})
                             }
@@ -519,14 +538,14 @@ class Main:FragmentActivity() {
                         }
                         ScanButton(app)
                         TextButton(onClick={app.widget(null)}){Text("Quitar foto del widget")}
-                        Text("Papelera de Telegram",fontWeight=FontWeight.Bold)
+                        SectionTitle("Papelera de Telegram")
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             for(days in listOf(30,60,90,0)) FilterChip(period==days,{
                                 app.secrets.put("trash-days",days.toString());period=days
                             },{Text(if(days==0) "Sin límite" else "$days días")},enabled=!busy)
                         }
                         Text("Solo para nuevas eliminaciones. Los originales del teléfono se conservan.",fontSize=13.sp)
-                        Text("Frecuencia de respaldo",fontWeight=FontWeight.Bold)
+                        SectionTitle("Frecuencia de respaldo")
                         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             for(hours in listOf(1,6,12,24)) FilterChip(interval==hours,{
                                 app.secrets.put("interval",hours.toString());interval=hours
@@ -550,7 +569,7 @@ class Main:FragmentActivity() {
                             if(cameraEnabled) app.camera(true,wifi)
                             roots.firstOrNull()?.let { app.backups(Uri.parse(it)) }
                         }) { Text("Quitar hora de inicio") }
-                        Text("Respaldo de fotos y videos",fontWeight=FontWeight.Bold)
+                        SectionTitle("Respaldo de fotos y videos")
                         Text(if(cameraEnabled) "$albumCount carpetas · Cada $interval h según Android"+(if(wifi) " · Solo Wi-Fi" else "") else "Selecciona los álbumes del teléfono para respaldarlos.",fontSize=13.sp)
                         DiscoveryButton(discovery){chooseAlbums=true}
                         if(cameraEnabled) {
@@ -565,7 +584,7 @@ class Main:FragmentActivity() {
                             app.camera(false,wifi);cameraEnabled=false;albumCount=0
                         }) { Text("Desactivar respaldo de fotos") }
                         HorizontalDivider()
-                        Text("Telegram · $location",fontWeight=FontWeight.Bold)
+                        SectionTitle("Telegram · $location")
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             FilterChip(manual,{manual=true;channelName=""},{Text("Por enlace")},enabled=!finding)
                             FilterChip(!manual,{manual=false;invite=""},{Text("Por nombre")},enabled=!finding)
@@ -595,7 +614,7 @@ class Main:FragmentActivity() {
                                 folder=""
                             }){Text(loc.name,maxLines=2)}
                         }
-                        Text("Otras carpetas",fontWeight=FontWeight.Bold)
+                        SectionTitle("Otras carpetas")
                         Text("Respaldo periódico de todos los archivos directamente dentro de cada carpeta, sin subcarpetas. Evita repetir los álbumes seleccionados arriba.",fontSize=13.sp)
                         roots.forEach { dir ->
                             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -612,7 +631,7 @@ class Main:FragmentActivity() {
                                 app.secrets.put("bio",if(pin) "no" else "yes")
                             }
                         }){Text(if(pin) "Desactivar bloqueo" else "Activar bloqueo con huella o clave del teléfono")}
-                        Text("Recuperación con Telegram",fontWeight=FontWeight.Bold)
+                        SectionTitle("Recuperación con Telegram")
                         Text("Cuenta vinculada en este teléfono. Actualiza la copia para otros dispositivos si cambias de canal.",fontSize=13.sp)
                         val verifiedLink=remember(busy,location) { app.secrets.read("link-verified-${app.td.saved}")?.toLongOrNull() }
                         if(verifiedLink!=null) Text("Última comprobación · "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(verifiedLink)),fontSize=12.sp)
@@ -620,7 +639,7 @@ class Main:FragmentActivity() {
                         OutlinedButton(enabled=!busy,onClick={app.refreshLibrary()}) {Text("Recuperar todos los índices")}
                         OutlinedButton(onClick={if(show) show=false else verify {show=true}}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.8.2 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.8.3 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión")}
                     }
                 }
