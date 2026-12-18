@@ -19,7 +19,7 @@ internal fun parseChange(account:Long,row:JSONObject):Change? {
         if(row.optBoolean("from_cache") || !row.optBoolean("is_permanent")) return null
         return Change(account,chat,false,true)
     }
-    if(msg!=null && (!msg.isNull("sending_state") || msg.optBoolean("is_outgoing"))) return null
+    if(msg!=null && !msg.isNull("sending_state")) return null
     val content=msg?.optJSONObject("content") ?: row.optJSONObject("new_content") ?: return null
     val tag=content.optJSONObject("caption")?.optString("text") ?: return null
     if(!SyncPolicy.relevant(tag)) return null

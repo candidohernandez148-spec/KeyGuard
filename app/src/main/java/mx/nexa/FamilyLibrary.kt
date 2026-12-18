@@ -176,6 +176,7 @@ internal class FamilyLibrary(val app:Drive) {
             c.remove("initial")
             c.remove("request")
             c.put("version",ledger.version).put("high",all.last().id)
+            val list=ledger.files.values.distinctBy { it.hash }.filterNot { it.purged }.sortedByDescending { it.meta.optLong("date") }
             val previousId=c.optLong("lastMedia")
             val mediaAdded=list.count {FamilyPolicy.recent(it.author,account,it.trash>0,it.id,previousId)}
             c.put("lastMedia",maxOf(previousId,list.maxOfOrNull { it.id } ?: 0L))
@@ -191,7 +192,6 @@ internal class FamilyLibrary(val app:Drive) {
             }
             c.put("knownDevices",JSONArray(fingerprints.toList()))
             save(c)
-            val list=ledger.files.values.distinctBy { it.hash }.filterNot { it.purged }.sortedByDescending { it.meta.optLong("date") }
             runCatching {app.familyNotice(mediaAdded,false)}
             lastId=all.last().id
             warm=ledger
