@@ -394,8 +394,19 @@ class Main:FragmentActivity() {
         var sort by remember { mutableIntStateOf(0) }
         val tabs=remember { listOf("Nube","Transferencias","Ajustes","Fotos","Colecciones","Buscar") }
         val switchTab:(Int)->Unit={ tab=it;settingsBack() }
-        val familyState by app.family.view.collectAsState()
         var shared by remember(app.td.saved) { mutableStateOf(app.family.exists()) }
+        val revision by app.channelRevision.collectAsState()
+        val familyState by app.family.view.collectAsState()
+        val familyBusy by app.family.busy.collectAsState()
+        LaunchedEffect(revision) {
+            if(revision>0L) {
+                roots=app.roots()
+                cameraEnabled=app.secrets.read("camera")=="yes"
+                albumCount=app.photoSelection()?.size ?: 0
+                channels=emptyList()
+                if(!app.family.exists()) shared=false
+            }
+        }
         LaunchedEffect(familyState.account) { if(familyState.account==0L && !app.family.exists()) shared=false }
         LaunchedEffect(familyLink) {
             if(familyLink.isNotEmpty()) {tab=2;setting=Preference.Family}
@@ -701,7 +712,7 @@ class Main:FragmentActivity() {
                                 }){ Text(when { finding -> "Consultando…"; manual -> "Verificar enlace"; else -> "Buscar canal" }) }
                                 if(finding) LinearProgressIndicator(Modifier.fillMaxWidth())
                                 if(notice.isNotBlank()) Text(notice)
-                                val savedChannels=remember(location,choices) {
+                                val savedChannels=remember(app.td.saved,revision,location,choices) {
                                     val list=org.json.JSONObject(app.secrets.read("channels-${app.td.saved}") ?: "{}")
                                     list.keys().asSequence().map { Destination(it.toLong(),list.getString(it),app.secrets.read("group-${app.td.saved}-$it")?.toLongOrNull()) }.toList()
                                 }
@@ -709,12 +720,35 @@ class Main:FragmentActivity() {
                                     channels=savedChannels.filter { it.id<0 }
                                     distribute.launch(arrayOf("*/*"))
                                 }) { Text("Distribuir archivos entre canales") }
-                                val options=(choices+savedChannels+Destination(app.td.saved,"Mensajes guardados")).distinctBy {it.id}
+                                val user=app.td.saved
+                                val active=app.td.owner
+                                val familyId=remember(user,revision,familyState.account,familyState.chat,familyBusy) {
+                                    app.family.activeChannel()
+                                }
+                                var detach by remember(user,revision) {mutableStateOf<ChannelDetach?>(null)}
+                                val linked=(savedChannels+listOfNotNull(
+                                    if(active<0L) Destination(active,location) else null,
+                                    familyId?.takeIf {it<0}?.let {Destination(it,"Biblioteca compartida")}
+                                )).distinctBy {it.id}.filter {it.id<0L}
+                                val options=(choices+linked+Destination(user,"Mensajes guardados")).distinctBy {it.id}
                                 options.forEach { loc ->
-                                    TextButton(enabled=!busy && !backup && !cameraEnabled && !finding && loc.id!=app.td.owner,onClick={
-                                        app.select(loc)
-                                        folder=""
-                                    }){Text(loc.name,maxLines=2)}
+                                    val canSelect=loc.id==user || loc.id!=familyId || savedChannels.any {it.id==loc.id} || loc in choices
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                        TextButton(modifier=Modifier.weight(1f),enabled=canSelect && !busy && !backup && !cameraEnabled && !finding && loc.id!=active,onClick={
+                                            app.select(loc)
+                                            folder=""
+                                        }) {Text(loc.name,maxLines=2,overflow=TextOverflow.Ellipsis)}
+                                        if(linked.any {it.id==loc.id}) TextButton(enabled=!busy && !finding && !familyBusy,onClick={
+                                            detach=ChannelDetach(user,loc,loc.id==active,loc.id==familyId)
+                                        }) {Text("Desvincular")}
+                                    }
+                                }
+                                detach?.let {request->
+                                    DetachDialog(request,busy || finding || familyBusy,{detach=null}) {
+                                        detach=null
+                                        if(request.active) folder=""
+                                        app.unlink(request)
+                                    }
                                 }
                                 HorizontalDivider()
                                 TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión",color=MaterialTheme.colorScheme.error)}

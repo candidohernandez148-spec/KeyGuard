@@ -29,11 +29,21 @@ class Secure(ctx:Context) {
             generateKey()
         }
     }
-    @Synchronized fun put(name:String,value:String) {
+    private fun encrypt(name:String,value:String):String {
         val c=Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE,key)
         c.updateAAD(name.toByteArray())
-        check(prefs.edit().putString(name,(c.iv+c.doFinal(value.toByteArray())).b64()).commit())
+        return (c.iv+c.doFinal(value.toByteArray())).b64()
+    }
+    @Synchronized fun put(name:String,value:String) {
+        check(prefs.edit().putString(name,encrypt(name,value)).commit())
+    }
+    @Synchronized internal fun commitChanges(values:Map<String,String>,remove:Set<String>) {
+        require(values.keys.none {it in remove})
+        val edit=prefs.edit()
+        values.forEach { (name,value)-> edit.putString(name,encrypt(name,value)) }
+        remove.forEach {edit.remove(it)}
+        check(edit.commit()) { "No se pudieron guardar los cambios." }
     }
     @Synchronized fun read(name:String):String? {
         val data=prefs.getString(name,null)?.bytes() ?: return null

@@ -29,6 +29,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
     }
     val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO+handler)
     val destinations=MutableStateFlow<List<Destination>>(emptyList())
+    internal val channelRevision=MutableStateFlow(0L)
     val finding=MutableStateFlow(false)
     val notice=MutableStateFlow("")
     private var search:Job?=null
@@ -285,6 +286,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
             td.location.value=verified.name
             applyLocal(cache)
             accounts.remember(td.saved)
+            channelRevision.value++
             destinations.value=emptyList()
             notice.value="Recuperando índice del destino…"
             pendingIndexes.value=pendingIndexes.value+verified.id
@@ -300,6 +302,68 @@ class Drive:Application(),coil.ImageLoaderFactory {
             pendingIndexes.value=if(ok) pendingIndexes.value-verified.id else pendingIndexes.value+verified.id
             indexResults.value=indexResults.value+(verified.id to ("${verified.name} · "+if(ok) "${entries.value.size} registros" else "Parcial"))
         } finally { exits.clear() }
+    }
+    internal fun unlink(request:ChannelDetach) {
+        if(job?.isActive==true || finding.value || vault.busy.value || family.busy.value) {
+            td.error.value="Espera a que termine la operación e inténtalo de nuevo."
+            return
+        }
+        job=act {
+            // Family imports acquire this lock before the personal vault mutex.
+            family.exclusive {
+                vault.runTask("Desvincular canal") {
+                    val user=request.user
+                    val chat=request.channel.id
+                    check(ready.value && user==td.saved && (family.activeChannel()==chat)==request.shared) {
+                        "Cambió la cuenta o la biblioteca. Vuelve a elegir el canal."
+                    }
+                    val profile=request.withoutChannel(accounts.profile(user))
+                    val fallback=if(request.active) readLocal(user) else null
+                    val values=mutableMapOf(
+                        "channels-$user" to profile.getJSONObject("channels").toString(),
+                        "destination-$user" to profile.getLong("active").toString(),
+                        AccountLink.PREFIX+user to profile.toString()
+                    )
+                    val remove=mutableSetOf("group-$user-$chat","link-verified-$user")
+                    if(request.shared) {
+                        val identity="family-v1-$user"
+                        val folders="family-folders-$user-$chat"
+                        values[identity+"/saved/"+chat]=requireNotNull(secrets.read(identity))
+                        remove.add(identity)
+                        remove.add(folders)
+                        WorkManager.getInstance(this@Drive).cancelUniqueWork(folders)
+                    }
+                    if(request.active) {
+                        camera(false,secrets.read("wifi")!="no")
+                        backups(null)
+                        automaticIndex(false)
+                        deviceSync(false)
+                        scheduleReview(false)
+                    }
+                    val queued=secrets.keys("work-").filter { token->
+                        secrets.read(token)?.let {JSONObject(it).optLong("owner")==chat}==true
+                    }
+                    queued.forEach {values["paused-$it"]="yes"}
+                    check(ready.value && td.saved==user && td.stage.value=="Listo")
+                    secrets.commitChanges(values,remove)
+                    if(fallback!=null) {
+                        td.owner=user
+                        td.location.value="Mensajes guardados"
+                        applyLocal(fallback)
+                        clearPreviews()
+                        uploads.saved.value=null
+                    }
+                    if(request.shared) family.clear()
+                    pendingIndexes.value=pendingIndexes.value-chat
+                    indexResults.value=indexResults.value-chat
+                    destinations.value=destinations.value.filterNot {it.id==chat}
+                    channelRevision.value++
+                    queued.forEach {uploads.cancel(it)}
+                    uploads.changed()
+                    notice.value="Canal desvinculado en este teléfono. Si usas recuperación en Telegram, actualiza la vinculación en Ajustes → Recuperación."
+                }
+            }
+        }
     }
     fun refresh()=task("Sincronizar"){ sync() }
     fun schedule(uri:Uri,folder:String) {

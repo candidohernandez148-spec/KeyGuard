@@ -354,6 +354,7 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                             var history by remember {mutableStateOf(false)}
                             TextButton(onClick={history=!history}) {Text(if(history) "Ocultar novedades" else "Historial de novedades")}
                             if(history) {
+                                Text("1.1.2 · Desvincular canales en este teléfono y conservar los archivos.")
                                 Text("1.1.1 · Versión instalada y avisos de versiones estables y preliminares.")
                                 Text("1.1.0 · Galería compartida, invitaciones y respaldo por carpetas.")
                                 Text("1.0.2 · Papelera directa en el visor y la selección.")
