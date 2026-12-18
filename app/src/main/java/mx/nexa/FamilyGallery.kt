@@ -16,12 +16,26 @@ import androidx.compose.ui.window.*
 import coil.compose.AsyncImage
 import kotlinx.coroutines.*
 import java.io.File
+import androidx.compose.foundation.gestures.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.*
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FamilyGallery(app:Drive,tab:Int,settings:()->Unit) {
     val family=app.family
     val view by family.view.collectAsState()
+    val lifecycle=(androidx.compose.ui.platform.LocalContext.current as? LifecycleOwner)?.lifecycle
+    var resumed by remember {mutableStateOf(lifecycle==null || lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
+    DisposableEffect(lifecycle) {
+        val listener=LifecycleEventObserver {_,_->resumed=lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true}
+        lifecycle?.addObserver(listener)
+        onDispose {lifecycle?.removeObserver(listener)}
+    }
     val busy by family.busy.collectAsState()
     val status by family.status.collectAsState()
     var query by remember {mutableStateOf("")}
@@ -34,7 +48,8 @@ internal fun FamilyGallery(app:Drive,tab:Int,settings:()->Unit) {
     var targets by remember {mutableStateOf(listOf<SharedItem>())}
     var add by remember {mutableStateOf(listOf<Uri>())}
     val picker=rememberLauncherForActivityResult(OpenMultipleDocuments()) {add=it}
-    LaunchedEffect(app.td.saved) {
+    LaunchedEffect(app.td.saved,resumed) {
+        if(!resumed) return@LaunchedEffect
         while(isActive) {
             if(!family.busy.value && app.ready.value && family.exists()) family.launch {sync()}.join()
             delay(60000)
@@ -42,7 +57,23 @@ internal fun FamilyGallery(app:Drive,tab:Int,settings:()->Unit) {
     }
     fun allowed(row:SharedItem)=view.write && (view.owner || row.author==view.account)
     val visible=remember(view.items,query,bin,album) {
-        view.items.filter { (it.trash>0)==bin && (album.isEmpty() || it.meta.optString("folder")==album) && (it.title.contains(query,true) || it.meta.optString("folder").contains(query,true)) }
+        view.items.filter { (it.trash>0)==bin && (album.isEmpty() || it.meta.optString("folder")==album) && (it.title.contains(query,true) || it.meta.optString("folder").contains(query,true) || it.author.toString().contains(query)) }
+    }
+    val grid=rememberLazyGridState()
+    val drag=Modifier.pointerInput(grid,visible) {
+        var last:Int?=null
+        detectDragGesturesAfterLongPress(onDragStart={last=null}) {change,_->
+            val point=change.position
+            val hit=grid.layoutInfo.visibleItemsInfo.firstOrNull { c->
+                point.x>=c.offset.x && point.y>=c.offset.y && point.x<c.offset.x+c.size.width && point.y<c.offset.y+c.size.height
+            }?.index
+            if(hit!=null && last!=hit && hit in visible.indices) {
+                val a=last ?: hit
+                selected=selected+(minOf(a,hit)..maxOf(a,hit)).map {visible[it].uid}
+                last=hit
+            }
+            change.consume()
+        }
     }
     val chosen=visible.filter {it.uid in selected}
     BackHandler(selected.isNotEmpty()) {selected=emptySet()}
@@ -69,13 +100,16 @@ internal fun FamilyGallery(app:Drive,tab:Int,settings:()->Unit) {
             }
         }
         if(search) OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=12.dp),label={Text("Nombre o álbum")},singleLine=true)
-        if(status.isNotBlank()) Text(status,Modifier.padding(horizontal=14.dp,vertical=6.dp),style=MaterialTheme.typography.bodySmall)
+        if(view.newDevices>0) TextButton(onClick=settings) {Text("Revisar dispositivos nuevos · "+view.newDevices)}
+        Text(status.ifBlank { " " },Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
         if(!view.ready) TextButton(onClick=settings) {Text("Revisar acceso compartido")}
         else if(visible.isEmpty()) Text(if(bin) "Papelera vacía" else "Aún no hay fotos compartidas",Modifier.padding(18.dp))
-        else LazyVerticalGrid(GridCells.Fixed(3),horizontalArrangement=Arrangement.spacedBy(2.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+        else LazyVerticalGrid(GridCells.Fixed(3),modifier=drag,state=grid,horizontalArrangement=Arrangement.spacedBy(2.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             items(visible,key={it.uid}) { row->
                 val checked=row.uid in selected
-                val bytes=remember(row.uid) {row.meta.optString("thumb").takeIf {it.isNotEmpty()}?.bytes()}
+                val bytes by produceState<ByteArray?>(null,row.uid) {
+                    value=withContext(Dispatchers.Default) {runCatching {row.meta.optString("thumb").takeIf {it.length in 1..150000}?.bytes()}.getOrNull()}
+                }
                 fun toggle(){ selected=if(checked) selected-row.uid else selected+row.uid }
                 Box(Modifier.aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant)
                     .combinedClickable(onClick={if(selected.isNotEmpty() || bin) toggle() else active=row.uid},onLongClick={toggle()}),
@@ -128,13 +162,14 @@ private fun FamilyViewer(app:Drive,row:SharedItem,remove:(()->Unit)?,close:()->U
     var file by remember {mutableStateOf<File?>(null)}
     var failed by remember {mutableStateOf(false)}
     var retry by remember {mutableIntStateOf(0)}
+    var info by remember {mutableStateOf(false)}
+    var options by remember {mutableStateOf(false)}
+    val busy by app.family.busy.collectAsState()
     val export=rememberLauncherForActivityResult(CreateDocument(row.meta.getString("mime"))) {uri->
-        val source=file
-        if(uri!=null && source!=null) app.act {
-            source.inputStream().use { input->requireNotNull(app.contentResolver.openOutputStream(uri,"wt")).use {input.copyTo(it)} }
-        }
+        if(uri!=null) app.family.copyOut(row,uri)
     }
     LaunchedEffect(retry) {
+        if(row.video) return@LaunchedEffect
         val tmp=File.createTempFile("family-",".bin",File(app.cacheDir,"view").apply {mkdirs()})
         try {
             withContext(Dispatchers.IO) { app.family.run {fetch(row,tmp)} }
@@ -148,18 +183,44 @@ private fun FamilyViewer(app:Drive,row:SharedItem,remove:(()->Unit)?,close:()->U
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick=close){Symbol(Mark.Back,"Volver",tint=Color.White)}
-                Text(row.title,Modifier.weight(1f),maxLines=1,color=Color.White)
-                TextButton(enabled=file!=null,onClick={export.launch(row.title)}) {Text("Guardar",color=Color.White)}
+                Text(row.title,Modifier.weight(1f),maxLines=1,color=Color.White,overflow=TextOverflow.Ellipsis)
+                IconButton(onClick={info=!info}){Symbol(Mark.Info,"Detalles",tint=Color.White)}
                 if(remove!=null) IconButton(onClick=remove){Symbol(Mark.Bin,"Eliminar de la nube",tint=Color.White)}
+                Box {
+                    IconButton(onClick={options=true}) {Symbol(Mark.More,"Más opciones",tint=Color.White)}
+                    DropdownMenu(expanded=options,onDismissRequest={options=false}) {
+                        DropdownMenuItem(text={Text("Guardar copia")},enabled=!busy,onClick={options=false;export.launch(row.title)})
+                        DropdownMenuItem(text={Text("Compartir")},enabled=!busy,onClick={options=false;app.family.copyOut(row,null)})
+                    }
+                }
             }
-            Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(),contentAlignment=Alignment.Center) {
                 val source=file
                 when {
                     failed->Button(onClick={failed=false;retry++}) {Text("Reintentar")}
+                    row.video->BlockPlayer(app.secrets,"shared-"+row.uid) {FamilySource(app.family,row)}
                     source==null->CircularProgressIndicator()
-                    row.video->Player(Uri.fromFile(source),row.uid)
-                    else->AsyncImage(source,row.title,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                    else->{
+                        var zoom by remember {mutableFloatStateOf(1f)}
+                        var offset by remember {mutableStateOf(Offset.Zero)}
+                        AsyncImage(source,row.title,Modifier.fillMaxSize().pointerInput(Unit) {
+                            detectTapGestures(onDoubleTap={zoom=if(zoom>1f) 1f else 2.5f;offset=Offset.Zero})
+                        }.pointerInput(Unit) {
+                            detectTransformGestures {_,pan,factor,_->
+                                zoom=(zoom*factor).coerceIn(1f,6f)
+                                val x=size.width*(zoom-1)/2
+                                val y=size.height*(zoom-1)/2
+                                offset=Offset((offset.x+pan.x).coerceIn(-x,x),(offset.y+pan.y).coerceIn(-y,y))
+                            }
+                        }.graphicsLayer(scaleX=zoom,scaleY=zoom,translationX=offset.x,translationY=offset.y),contentScale=ContentScale.Fit)
+                    }
                 }
+            }
+            if(info) Column(Modifier.fillMaxWidth().heightIn(max=190.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                Text("Respaldo de "+if(row.author==app.td.saved) "tu cuenta" else "la cuenta "+row.author,color=Color.White)
+                Text(row.meta.optString("folder")+" · "+android.text.format.Formatter.formatFileSize(app,row.meta.getLong("size")),color=Color.LightGray)
+                Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.meta.optLong("date"))),color=Color.LightGray)
+                file?.let {Details(Uri.fromFile(it))}
             }
         }
     }

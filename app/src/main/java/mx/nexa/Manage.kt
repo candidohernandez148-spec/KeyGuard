@@ -44,7 +44,7 @@ fun TransferInfo(app:Drive) {
         val speed=Formatter.formatShortFileSize(app,it.speed)
         val done=Formatter.formatShortFileSize(app,it.done)
         val percent=if(it.total>0) "${(100.0*it.done/it.total).toInt().coerceIn(0,100)} % · " else ""
-        "$percent$done · $speed/s · ${it.seconds/60} min ${it.seconds%60} s"
+        "$percent$done · $speed/s · ${BackupPolicy.remaining(it.done,it.total,it.speed)}"
     }
     val ratio=folder?.let { it.done.toFloat()/it.total }
         ?: current?.takeIf { it.total>0 }?.let { it.done.toFloat()/it.total }
@@ -173,6 +173,7 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                             Preference.Storage -> {
                             Text("Tamaño original · ${app.td.location.collectAsState().value}",fontSize=14.sp)
                             Text(Formatter.formatFileSize(app,active.sumOf { it.size }),style=MaterialTheme.typography.headlineLarge)
+                            HealthSummary(app,files)
                             Usage(app,stats)
                             var byFolder by remember {mutableStateOf(false)}
                             TextButton(onClick={byFolder=true}) {Text("Uso por carpeta")}
@@ -323,7 +324,9 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                                 })
                             }
                             if(releaseInfo.isNotEmpty()) Text(releaseInfo)
-                            candidate?.let { update -> OutlinedButton(enabled=!updating,onClick={
+                            candidate?.let { update ->
+                            if(update.notes.isNotBlank()) Text(update.notes,style=MaterialTheme.typography.bodySmall)
+                            OutlinedButton(enabled=!updating,onClick={
                                 download=0L to 0L
                                 updating=true
                                 scope.launch {
@@ -354,6 +357,7 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                             var history by remember {mutableStateOf(false)}
                             TextButton(onClick={history=!history}) {Text(if(history) "Ocultar novedades" else "Historial de novedades")}
                             if(history) {
+                                Text("1.2.0 · Estado del almacenamiento, reproducción por bloques y permisos por dispositivo.")
                                 Text("1.1.3 · Configuración de carpetas y destino al iniciar sesión.")
                                 Text("1.1.2 · Desvincular canales en este teléfono y conservar los archivos.")
                                 Text("1.1.1 · Versión instalada y avisos de versiones estables y preliminares.")

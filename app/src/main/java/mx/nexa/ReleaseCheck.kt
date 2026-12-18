@@ -12,6 +12,13 @@ object ReleaseCheck {
     const val asset="NexaDrive-arm64.apk"
 
     data class Update(val tag:String,val preview:Boolean) {
+        var notes:String=""
+            private set
+        fun withNotes(body:String)=apply {
+            notes=body.substringBefore("### Instalación").lineSequence()
+                .map { it.trim().trimStart('#','-','*',' ').take(160) }
+                .filter { it.isNotBlank() && !it.startsWith("http") }.take(5).joinToString("\n")
+        }
         val description get()=if(preview) "Versión preliminar $tag disponible" else "Versión estable $tag disponible"
     }
 
@@ -32,7 +39,7 @@ object ReleaseCheck {
         val ready=(0 until files.length()).mapNotNull { i->
             files.optJSONObject(i)?.takeIf { it.optString("state")=="uploaded" && it.optLong("size")>0 }?.optString("name")
         }
-        return if(asset in ready && "$asset.sha256" in ready) Update(tag,preview) else null
+        return if(asset in ready && "$asset.sha256" in ready) Update(tag,preview).withNotes(release.optString("body")) else null
     }
 
     fun select(current:String,rows:JSONArray,previews:Boolean):Update? {
@@ -102,6 +109,7 @@ object SignedUpdate {
 
     @Suppress("DEPRECATION")
     fun prepare(app:Drive,update:ReleaseCheck.Update,progress:(Long,Long)->Unit={_,_->}):android.content.Intent {
+        check(android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) { "Esta actualización requiere ARM64." }
         val pm=app.packageManager
         val flags=android.content.pm.PackageManager.GET_SIGNATURES
         val installed=pm.getPackageInfo(app.packageName,flags)
@@ -122,6 +130,10 @@ object SignedUpdate {
             progress(-1,-1)
             val next=requireNotNull(pm.getPackageArchiveInfo(temp.path,flags))
             check(next.packageName==app.packageName && next.versionName==tag.drop(1) && next.versionCode>installed.versionCode)
+            check(next.applicationInfo?.minSdkVersion?.let { it<=android.os.Build.VERSION.SDK_INT }==true)
+            java.util.zip.ZipFile(temp).use { zip->
+                check(listOf("libnexa.so","libtdjsonjava.so").all {zip.getEntry("lib/arm64-v8a/"+it)!=null})
+            }
             val signer=requireNotNull(installed.signatures?.singleOrNull())
             check(next.signatures?.singleOrNull()==signer)
             check(temp.renameTo(apk))

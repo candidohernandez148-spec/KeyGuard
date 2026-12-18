@@ -104,7 +104,8 @@ internal fun FamilySettings(app:Drive,incoming:String,open:()->Unit) {
         return
     }
     Button(onClick=open) { Text("Ver galería compartida") }
-    if(!state.write) Text("Solo lectura. Pide al propietario permiso de publicación en Telegram.")
+    if(!state.write) Text("Solo lectura. Comprueba los permisos en NexaDrive y Telegram.")
+    FamilyControls(service,state,busy,::ask)
     if(state.owner) {
         var hours by remember {mutableIntStateOf(24)}
         var reusable by remember {mutableStateOf(false)}
@@ -133,6 +134,11 @@ internal fun FamilySettings(app:Drive,incoming:String,open:()->Unit) {
             if(qr) Image(remember(link){FamilyInvite.qr(link).asImageBitmap()},"Invitación",Modifier.size(255.dp))
             TextButton(enabled=!busy,onClick={ask("Revocar los enlaces creados en este equipo. Los miembros actuales conservan su acceso."){service.launch {revokeLinks()}}}) {Text("Revocar enlaces")}
         }
+        TextButton(enabled=!busy,onClick={
+            val value=app.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+            if(value.startsWith("NXREQ.") && value.length<8192) token=value
+            else service.status.value="Copia primero la solicitud NXREQ del invitado."
+        }) {Text("Pegar solicitud")}
         OutlinedTextField(token,{token=it.take(8192)},label={Text("Solicitud NXREQ del invitado")},maxLines=3)
         Button(enabled=!busy && token.isNotBlank(),onClick={
             val request=token.trim()

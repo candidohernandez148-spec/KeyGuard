@@ -200,12 +200,12 @@ class Drive:Application(),coil.ImageLoaderFactory {
                 var ok=false
                 val status=try {
                     if(chat==active) {
-                        ok=sync(force=true,auto=true)
+                        ok=reconcileAtLogin()
                         count=entries.value.size
                     } else td.route(chat) { route ->
                         val other=Vault(ctx,route,store,database)
                         other.local()
-                        ok=other.sync(force=true,auto=true)
+                        ok=other.reconcileAtLogin()
                         count=other.entries.value.size
                     }
                     if(ok) "$count registros" else "Parcial · $count registros. Revisa la clave o la conexión."
@@ -392,6 +392,8 @@ class Drive:Application(),coil.ImageLoaderFactory {
                         values[identity+"/saved/"+chat]=requireNotNull(secrets.read(identity))
                         remove.add(identity)
                         remove.add(folders)
+                        remove.add("family-care-$user-$chat")
+                        WorkManager.getInstance(this@Drive).cancelUniqueWork("family-care-$user-$chat")
                         WorkManager.getInstance(this@Drive).cancelUniqueWork(folders)
                     }
                     if(request.active) {

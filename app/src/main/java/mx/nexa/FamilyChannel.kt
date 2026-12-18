@@ -51,16 +51,18 @@ internal class FamilyChannel(val app:Drive,val account:Long,val chat:Long) {
     }
     suspend fun read(id:Long,tag:String):ByteArray {
         guard()
-        val msg=td.call(obj("getMessage","chat_id" to chat,"message_id" to id))
+        val msg=Reliability.read { guard();td.call(obj("getMessage","chat_id" to chat,"message_id" to id)) }
         require(msg.getLong("chat_id")==chat && msg.getLong("id")==id)
-        return td.read(msg,tag).also { guard() }
+        return Reliability.read {guard();td.read(msg,tag)}.also { guard() }
     }
     suspend fun history(after:Long,visit:suspend (Long,String)->Unit) {
         var cursor=0L
         while(true) {
             guard()
-            val rows=td.call(obj("getChatHistory","chat_id" to chat,"from_message_id" to cursor,
-                "offset" to 0,"limit" to 100,"only_local" to false)).getJSONArray("messages")
+            suspend fun page()=Reliability.read { guard();td.call(obj("getChatHistory","chat_id" to chat,"from_message_id" to cursor,
+                "offset" to 0,"limit" to 100,"only_local" to false)).getJSONArray("messages") }
+            var rows=page()
+            if(rows.length()==0) {kotlinx.coroutines.delay(600);rows=page()}
             if(rows.length()==0) {
                 if(after>0 && cursor==0L) error("No se pudo comprobar el historial")
                 return

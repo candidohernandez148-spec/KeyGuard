@@ -31,16 +31,21 @@ import java.io.File
 
 @Composable
 fun StreamVideo(vault:Vault,entry:Entry) {
+    BlockPlayer(vault.store,entry.uid) { VaultSource(vault,entry) }
+}
+
+@Composable
+internal fun BlockPlayer(store:Secure,uid:String,create:()->android.media.MediaDataSource) {
     val ctx=LocalContext.current
-    val source=remember(entry.id){VaultSource(vault,entry)}
-    val player=remember(entry.id){MediaPlayer()}
+    val source=remember(uid){create()}
+    val player=remember(uid){MediaPlayer()}
     var failed by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
-    var muted by remember(entry.id) { mutableStateOf(vault.store.read("autoplay")=="yes") }
+    var muted by remember(uid) { mutableStateOf(store.read("autoplay")=="yes") }
     var position by remember { mutableFloatStateOf(0f) }
     var speed by remember { mutableFloatStateOf(1f) }
-    val marker="play-"+entry.uid
+    val marker="play-"+uid
     var duration by remember { mutableIntStateOf(1) }
     var aspect by remember { mutableFloatStateOf(1.77f) }
     val scope=rememberCoroutineScope()
@@ -51,7 +56,7 @@ fun StreamVideo(vault:Vault,entry:Entry) {
         player.setOnPreparedListener {
             ready=true
             duration=it.duration.coerceAtLeast(1)
-            position=(vault.store.read(marker)?.toIntOrNull() ?: 0).coerceIn(0,duration).toFloat()
+            position=(store.read(marker)?.toIntOrNull() ?: 0).coerceIn(0,duration).toFloat()
             if(position>0) it.seekTo(position.toInt())
             if(it.videoHeight>0) aspect=it.videoWidth.toFloat()/it.videoHeight
             if(muted && life?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true) {
@@ -62,13 +67,13 @@ fun StreamVideo(vault:Vault,entry:Entry) {
         player.setOnErrorListener { _,_,_->failed=true;ready=false;playing=false;true }
         onDispose {
             life?.removeObserver(observer)
-            if(ready) runCatching { vault.store.put(marker,if(position+2000<duration) position.toInt().toString() else "0") }
+            if(ready) runCatching { store.put(marker,if(position+2000<duration) position.toInt().toString() else "0") }
             source.close();player.release()
         }
     }
     LaunchedEffect(playing) {while(playing) { position=player.currentPosition.toFloat();delay(400) }}
     Column(horizontalAlignment=Alignment.CenterHorizontally) {
-        if(failed) Text("No se pudo reproducir. Guarda una copia desde Nube.",color=androidx.compose.ui.graphics.Color.White)
+        if(failed) Text("No se pudo reproducir. Comprueba la conexión o guarda una copia.",color=androidx.compose.ui.graphics.Color.White)
         else {
             AndroidView(factory={ context-> SurfaceView(context).apply {
                 holder.addCallback(object:SurfaceHolder.Callback {

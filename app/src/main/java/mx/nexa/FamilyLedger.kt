@@ -51,6 +51,21 @@ internal class FamilyLedger(val chat:Long,val root:String,val identity:JSONObjec
     var roster=JSONObject()
     var keys=JSONObject()
     val files=linkedMapOf<String,SharedItem>()
+    val activity=ArrayDeque<String>()
+    val writable get()=owner || devices.any { it.signer()==self.signer() && !it.optBoolean("readOnly") }
+    private fun log(line:String) {
+        activity.addFirst(line)
+        if(activity.size>40) activity.removeLast()
+    }
+    fun fork():FamilyLedger {
+        val copy=FamilyLedger(chat,root,identity)
+        copy.version=version
+        copy.roster=roster
+        copy.keys=keys
+        copy.files.putAll(files)
+        copy.activity.addAll(activity)
+        return copy
+    }
     val devices get()=roster.getJSONArray("devices").objects()
     fun access(members:List<JSONObject>,rotate:Boolean):ByteArray {
         require(owner && members.size in 1..32 && members.first().signer()==root)
@@ -67,6 +82,7 @@ internal class FamilyLedger(val chat:Long,val root:String,val identity:JSONObjec
             "devices" to JSONArray(members),"seals" to seals)).toString().toByteArray()
     }
     fun event(data:JSONObject):ByteArray {
+        check(writable) { "Este dispositivo solo puede consultar la biblioteca" }
         val key=keys.getString(roster.getString("key")).bytes()
         val public=self.signer()
         val encrypted=FamilyKeys.cipher(key,data.toString().toByteArray(),"$scope/$version/$public")
@@ -74,7 +90,9 @@ internal class FamilyLedger(val chat:Long,val root:String,val identity:JSONObjec
             "data" to encrypted.b64())).toString().toByteArray()
     }
     fun replay(records:List<Record>) {
+        val initial=version
         val valid=mutableMapOf<Long,JSONObject>()
+        if(initial>0L) valid[initial]=roster
         for(r in records) if(r.tag==ROSTER) {
             val packet=runCatching { JSONObject(r.bytes.decodeToString()) }.getOrNull() ?: continue
             val body=runCatching {FamilyKeys.verify(packet,root)}.getOrNull() ?: continue
@@ -83,6 +101,12 @@ internal class FamilyLedger(val chat:Long,val root:String,val identity:JSONObjec
                 if(valid.values.any { it.getString("epoch")==body.getString("epoch") }) continue
                 error("Historial de permisos incompleto. Reconstruye el catálogo.")
             }
+            val before=if(version==0L) emptyList() else devices
+            val after=body.getJSONArray("devices").objects()
+            after.filter { d->before.none { it.signer()==d.signer() } }.forEach { log("Dispositivo vinculado · "+it.user()) }
+            before.filter { d->after.none { it.signer()==d.signer() } }.forEach { log("Acceso retirado · "+it.user()) }
+            after.filter { d->before.any { it.signer()==d.signer() && it.optBoolean("readOnly")!=d.optBoolean("readOnly") } }
+                .forEach { log("Permiso actualizado · "+it.user()) }
             valid[r.id]=body
             version=r.id
             roster=body
@@ -92,7 +116,7 @@ internal class FamilyLedger(val chat:Long,val root:String,val identity:JSONObjec
         check(devices.any { it.signer()==public && it.user()==self.user() }) { "Dispositivo pendiente de aprobación o retirado" }
         val box=roster.getJSONObject("seals").getString(public)
         keys=JSONObject(FamilyKeys.unwrap(identity,box,"$scope/"+roster.getString("epoch")+"/"+public).decodeToString())
-        var active=0L
+        var active=initial
         for(r in records) {
             if(r.id in valid) { active=r.id;continue }
             if(r.tag!=EVENT || active==0L) continue
@@ -101,13 +125,20 @@ internal class FamilyLedger(val chat:Long,val root:String,val identity:JSONObjec
             if(body.optString("scope")!=scope || body.optLong("version")!=active) continue
             val access=valid.getValue(active)
             val author=access.getJSONArray("devices").objects().firstOrNull { it.signer()==body.optString("sign") } ?: continue
-            if(runCatching {FamilyKeys.verify(packet,author.signer())}.isFailure) continue
+            if(author.optBoolean("readOnly") || runCatching {FamilyKeys.verify(packet,author.signer())}.isFailure) continue
             val bytes=FamilyKeys.cipher(keys.getString(access.getString("key")).bytes(),body.getString("data").bytes(),
                 "$scope/$active/"+author.signer(),true)
-            apply(r.id,author,JSONObject(bytes.decodeToString()))
+            val event=JSONObject(bytes.decodeToString())
+            apply(r.id,author,event)
+            val item=files[event.optString("uid")]
+            if(item?.revision==r.id) {
+                val verb=when {item.purged->"Eliminación";item.trash>0->"Papelera";item.id==r.id->"Respaldo";else->"Restauración"}
+                log("$verb · "+author.user()+" · "+item.title.take(60))
+            }
         }
     }
     fun apply(id:Long,author:JSONObject,data:JSONObject) {
+        if(author.optBoolean("readOnly")) return
         val uid=data.getString("uid")
         val old=files[uid]
         if(data.getString("op")=="add") {

@@ -268,6 +268,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         save(merged.values.toList())
         restoreCovers(covers)
         if(!ok) store.put(rebuild,"yes")
+        if(ok) store.put(scopeName("sync-at"),System.currentTimeMillis().toString())
         if(ok && full) database.finishScan(account,chat,secret)
         if(ok && (complete || full)) {
             val now=System.currentTimeMillis()
@@ -515,6 +516,8 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         if(list.isEmpty()) report.value="La bóveda no tiene archivos activos."
         store.put("audit-${td.owner}",report.value)
         store.put(scopeName("audit-status"),report.value)
+        store.put(scopeName("audit-at"),System.currentTimeMillis().toString())
+        store.put(scopeName("audit-faults"),faults.toString())
     }
     // A read-only viewer must not take the transfer mutex or change its pause/progress state.
     internal suspend fun photoPreview(e:Entry,file:File,chat:Long) {

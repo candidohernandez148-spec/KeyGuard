@@ -46,7 +46,7 @@ class FamilyWorker(ctx:Context,p:WorkerParameters):CoroutineWorker(ctx,p) {
                 require(app.canReadGallery()) { "Permite acceso a las carpetas compartidas" }
                 val a=config.getJSONArray("ids")
                 val selected=List(a.length()){a.getString(it)}.toSet()
-                val pending=app.listDeviceMedia().filter { it.folderId in selected && it.date>=config.getLong("after") }
+                val pending=BackupPolicy.order(app.listDeviceMedia().filter { it.folderId in selected && it.date>=config.getLong("after") })
                 for(row in pending) {
                     val seen=foldersKey()+"/"+row.stamp
                     if(store.read(seen)!=null) continue
@@ -64,8 +64,8 @@ class FamilyWorker(ctx:Context,p:WorkerParameters):CoroutineWorker(ctx,p) {
     }
 }
 
-private const val PIECE=4*1024*1024
-private fun part(uid:String,i:Int)="NF1/file/$uid/$i"
+internal const val PIECE=4*1024*1024
+internal fun part(uid:String,i:Int)="NF1/file/$uid/$i"
 
 internal suspend fun FamilyLibrary.publish(uri:Uri,title:String,mime:String,folder:String,date:Long,size:Long,
     expected:String?=null,thumb:String?=null,guard:()->Unit={}) {
@@ -83,6 +83,7 @@ internal suspend fun FamilyLibrary.publish(uri:Uri,title:String,mime:String,fold
     val key=resume.getString("key").bytes()
     val parts=resume.getJSONArray("parts")
     val checkHash=MessageDigest.getInstance("SHA-256")
+    val began=android.os.SystemClock.elapsedRealtime()
     var length=0L
     var index=0
     requireNotNull(app.contentResolver.openInputStream(uri)).use {input->
@@ -101,8 +102,10 @@ internal suspend fun FamilyLibrary.publish(uri:Uri,title:String,mime:String,fold
             val data=buffer.copyOf(n)
             checkHash.update(data)
             length+=n
-            status.value="Subiendo · bloque "+(index+1)
+            val rate=TransferTools.rate(length-n,android.os.SystemClock.elapsedRealtime()-began)
+            status.value="Subiendo · bloque "+(index+1)+" · "+BackupPolicy.remaining(length-n,size,rate)
             val existing=parts.optLong(index)
+            val started=android.os.SystemClock.elapsedRealtime()
             val id=if(existing!=0L) existing else {
                 val id=channel.post(tag,FamilyKeys.cipher(key,data,ledger.scope+tag))
                 parts.put(id)
@@ -113,6 +116,7 @@ internal suspend fun FamilyLibrary.publish(uri:Uri,title:String,mime:String,fold
                 val recovered=FamilyKeys.cipher(key,channel.read(id,tag),ledger.scope+tag,true)
                 check(recovered.contentEquals(data)) { "Bloque incompleto. Se conserva el original." }
             }
+            app.vault.blocks.throttle(n.toLong(),started)
             index++
         }
     }
@@ -140,7 +144,9 @@ internal suspend fun FamilyLibrary.fetch(item:SharedItem,file:File) {
     file.outputStream().use { out->
         for(i in 0 until ids.length()) {
             val tag=part(item.uid,i)
+            val started=android.os.SystemClock.elapsedRealtime()
             val data=FamilyKeys.cipher(key,channel.read(ids.getLong(i),tag),ledger.scope+tag,true)
+            app.vault.blocks.throttle(data.size.toLong(),started)
             digest.update(data)
             out.write(data)
         }

@@ -9,7 +9,7 @@ import org.json.*
 
 internal data class FamilyView(val account:Long=0,val chat:Long=0,val owner:Boolean=false,val write:Boolean=false,
     val fingerprint:String="",val members:List<JSONObject> = emptyList(),val items:List<SharedItem> = emptyList(),
-    val request:String="",val link:String="",val pending:String="",val ready:Boolean=false)
+    val request:String="",val link:String="",val activity:List<String> = emptyList(),val newDevices:Int=0,val version:Long=0L,val ready:Boolean=false)
 
 internal class FamilyLibrary(val app:Drive) {
     val view=MutableStateFlow(FamilyView())
@@ -95,9 +95,12 @@ internal class FamilyLibrary(val app:Drive) {
         status.value="Envía tu solicitud al propietario"
     }
     private fun cacheId(ledger:FamilyLedger)=ledger.scope+"/"+ledger.self.user()+"/"+FamilyKeys.fingerprint(ledger.self.signer())
-    suspend fun snapshot() {
+    suspend fun snapshot(automatic:Boolean=false) {
         val (channel,ledger)=sync()
         require(ledger.owner)
+        val savedKey="family-index-"+cacheId(ledger)
+        val since=if(automatic) store.read(savedKey)?.toLongOrNull() ?: 0L else 0L
+        if(automatic && lastId<=since) return
         var size=0
         val batch=mutableListOf<Record>()
         suspend fun flush() {
@@ -109,18 +112,21 @@ internal class FamilyLibrary(val app:Drive) {
             size=0
         }
         for(row in db.load(cacheId(ledger))) {
+            if(row.id<=since) continue
             if(size+row.bytes.size>700000 || batch.size==200) flush()
             batch.add(row)
             size+=row.bytes.size
         }
         flush()
+        store.put(savedKey,lastId.toString())
+        store.put(savedKey+"-at",System.currentTimeMillis().toString())
         status.value="Copia del catálogo verificada"
     }
     suspend fun sync(reset:Boolean=false):Pair<FamilyChannel,FamilyLedger> {
         val c=config()
         val identity=c.getJSONObject("identity")
         val channel=FamilyChannel(app,identity.device().user(),c.getLong("chat"))
-        val ledger=FamilyLedger(channel.chat,c.getString("root"),identity)
+        var ledger=FamilyLedger(channel.chat,c.getString("root"),identity)
         val fingerprint=FamilyKeys.fingerprint(ledger.root)
         val scope=cacheId(ledger)
         val base=FamilyView(channel.account,channel.chat,ledger.owner,fingerprint=fingerprint,request=c.optString("request"),link=c.optString("link"))
@@ -146,7 +152,7 @@ internal class FamilyLibrary(val app:Drive) {
             val fresh=changes.values.toMutableList()
             if(cached!=null && fresh.isEmpty() && view.value.ready) {
                 channel.guard()
-                view.value=view.value.copy(write=rights.second)
+                view.value=view.value.copy(write=rights.second && cached.writable)
                 return channel to cached
             }
             if(old.isEmpty() && fresh.isEmpty() && c.has("initial") && ledger.owner) {
@@ -154,24 +160,44 @@ internal class FamilyLibrary(val app:Drive) {
                 fresh.add(Record(channel.post(ROSTER,packet),ROSTER,packet))
             }
             if(reset) check(db.load(scope).all { oldRow->oldRow.id in changes }) { "Faltan registros. Se conserva el índice anterior." }
-            val all=(if(cached!=null) db.load(scope) else old)+fresh.sortedBy {it.id}
-            ledger.replay(all)
+            val all=old+fresh.sortedBy {it.id}
+            if(cached!=null) ledger=cached.fork()
+            try {
+                ledger.replay(all)
+            } catch(e:Exception) {
+                if(e is CancellationException || reset || (old.isEmpty() && cached==null)) throw e
+                // Rebuild into a separate ledger before replacing any local records.
+                return sync(true)
+            }
+            check(all.last().id>=c.optLong("high")) { "Faltan registros. Se conserva el catálogo anterior." }
             check(ledger.version>=c.optLong("version")) { "Historial de permisos incompleto" }
             channel.guard()
             db.persist(scope,fresh,reset)
             c.remove("initial")
             c.remove("request")
-            c.put("version",ledger.version)
+            c.put("version",ledger.version).put("high",all.last().id)
+            val fingerprints=ledger.devices.map {FamilyKeys.fingerprint(it.signer())}.toSet()
+            val previous=c.optJSONArray("knownDevices")
+            if(previous!=null) {
+                val known=List(previous.length()){ previous.getString(it) }.toSet()
+                val added=fingerprints-known
+                if(added.isNotEmpty()) c.put("deviceAlert",added.size)
+            }
+            c.put("knownDevices",JSONArray(fingerprints.toList()))
             save(c)
             val list=ledger.files.values.distinctBy { it.hash }.filterNot { it.purged }.sortedByDescending { it.meta.optLong("date") }
             lastId=all.last().id
             warm=ledger
-            view.value=base.copy(write=rights.second,members=ledger.devices,items=list,ready=true,request="")
+            view.value=base.copy(write=rights.second && ledger.writable,members=ledger.devices,items=list,ready=true,
+                activity=ledger.activity.toList(),version=ledger.version,request="",newDevices=c.optInt("deviceAlert"))
             return channel to ledger
         } catch(e:Exception) {
             if(account==channel.account && e !is CancellationException) {
                 warm=null
-                view.value=base
+                val oldView=view.value
+                val transient=e is java.io.IOException || (e is TelegramFailure && (e.code==429 || e.code>=500))
+                view.value=if(transient && oldView.account==channel.account && oldView.chat==channel.chat)
+                    oldView.copy(write=false) else base
             }
             throw e
         }
@@ -221,6 +247,26 @@ internal class FamilyLibrary(val app:Drive) {
         store.put(key,"1")
         sync()
     }
+    fun acknowledgeDevices() {
+        val c=config()
+        save(c.put("deviceAlert",0))
+        view.value=view.value.copy(newDevices=0)
+    }
+    suspend fun deviceAccess(signer:String,readOnly:Boolean?,expectedVersion:Long) {
+        val (channel,ledger)=sync()
+        require(ledger.owner && signer!=ledger.root && ledger.devices.any {it.signer()==signer})
+        check(ledger.version==expectedVersion) { "Cambiaron los permisos. Revisa los dispositivos." }
+        val changed=ledger.devices.mapNotNull { d->
+            when {
+                d.signer()!=signer->d
+                readOnly==null->null
+                else->JSONObject(d.toString()).put("readOnly",readOnly)
+            }
+        }
+        channel.post(ROSTER,ledger.access(changed,readOnly==null))
+        sync()
+        status.value=if(readOnly==null) "Dispositivo retirado. Clave renovada." else "Permiso actualizado en NexaDrive"
+    }
     suspend fun remove(user:Long) {
         val (channel,ledger)=sync()
         require(ledger.owner && user!=account && ledger.devices.any { it.user()==user })
@@ -238,6 +284,8 @@ internal class FamilyLibrary(val app:Drive) {
         require(view.value.account==account && view.value.chat==chat)
         androidx.work.WorkManager.getInstance(app).cancelUniqueWork("family-folders-$account-$chat")
         store.remove("family-folders-$account-$chat")
+        store.remove(maintenanceKey(chat))
+        androidx.work.WorkManager.getInstance(app).cancelUniqueWork(maintenanceKey(chat))
         store.put(profile(account)+"/saved/"+chat,c.toString())
         store.remove(profile(account))
         clear()
@@ -256,6 +304,9 @@ internal class FamilyLibrary(val app:Drive) {
     fun leave() {
         val c=config()
         check(c.getJSONObject("identity").device().signer()!=c.getString("root"))
+        val key=maintenanceKey(c.getLong("chat"))
+        store.remove(key)
+        androidx.work.WorkManager.getInstance(app).cancelUniqueWork(key)
         store.remove(profile(account))
         clear()
     }

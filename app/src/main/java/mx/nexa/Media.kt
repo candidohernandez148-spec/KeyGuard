@@ -118,14 +118,14 @@ class CameraWorker(ctx:Context,p:androidx.work.WorkerParameters):androidx.work.C
             check(owner!=0L && app.td.owner==owner && app.canReadGallery())
             if(app.secrets.read("save-data")=="yes" && app.vault.blocks.metered) return@withContext Result.retry()
             app.vault.runTask("Comprobar cambios en Telegram") {
-                check(owner==app.td.owner && app.vault.sync(force=true,auto=true)) { "Sincronización incompleta" }
+                check(owner==app.td.owner && app.vault.sync(auto=true)) { "Sincronización incompleta" }
             }
             val known=app.vault.entries.value.map { it.source }.toHashSet()
             val selected=app.photoSelection()
             val media=app.listDeviceMedia()
             val kind=app.secrets.read("camera-kind")
-            val pending=media.filter { MediaRules.allows(kind,it.mime) &&
-                FolderRules.pending(FolderRules.selected(it.folderId,it.album,selected),it.stamp,known) }
+            val pending=BackupPolicy.order(media.filter { MediaRules.allows(kind,it.mime) &&
+                FolderRules.pending(FolderRules.selected(it.folderId,it.album,selected),it.stamp,known) })
             val totals=pending.groupingBy { it.folderId }.eachCount()
             val processed=mutableMapOf<String,Int>()
             for((index,item) in pending.withIndex()) {
