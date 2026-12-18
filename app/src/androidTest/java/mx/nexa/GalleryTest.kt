@@ -41,6 +41,7 @@ class GalleryTest {
                 MaterialTheme { Viewer(app,tile,null,{index.intValue=1},slides.value,{slides.value=!slides.value},null,{}) }
             }
             loaded()
+            screen.onNodeWithContentDescription(CloudRemoval.action).assertDoesNotExist()
             screen.onNodeWithContentDescription("Presentación").assertDoesNotExist()
             screen.onNodeWithText("Presentación").assertDoesNotExist()
             screen.onNodeWithContentDescription("Más opciones").performClick()
@@ -226,6 +227,14 @@ class GalleryTest {
         screen.waitUntil(10000) { screen.onAllNodesWithText("Hoy").fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithText("Hoy").assertIsDisplayed()
         snapshot("gallery")
+        screen.onNodeWithText("Foto 1").performClick()
+        screen.onNodeWithContentDescription(CloudRemoval.action).assertIsDisplayed().performClick()
+        screen.onNodeWithText("Mover a papelera").assertIsEnabled()
+        screen.onNodeWithText("Cancelar").performClick()
+        screen.onNodeWithContentDescription(CloudRemoval.action).assertIsDisplayed()
+        screen.onNodeWithContentDescription("Volver").performClick()
+        screen.waitUntil(5000) { screen.onAllNodesWithContentDescription(CloudRemoval.action).fetchSemanticsNodes().isEmpty() }
+        screen.runOnIdle { Assert.assertEquals(data,drive.vault.entries.value) }
         screen.onNodeWithText("Videos").performClick()
         screen.onNodeWithContentDescription("Volver").performClick()
         screen.onNodeWithContentDescription("Opciones de vista").performClick()
@@ -256,7 +265,7 @@ class GalleryTest {
         } finally { screen.runOnIdle {drive.vault.busy.value=false} }
         screen.mainClock.advanceTimeBy(650)
         screen.onNodeWithText("Álbum").assertIsEnabled()
-        screen.onNodeWithText("Eliminar de la nube",substring=true).performClick()
+        screen.onNodeWithText("Eliminar de la nube",substring=true).assertIsDisplayed().performClick()
         screen.onNodeWithText("No se borrará ningún archivo del teléfono",substring=true).assertExists()
         screen.onNodeWithText("Mover a papelera").assertIsNotEnabled()
         screen.onNodeWithText("Liberar espacio").assertDoesNotExist()

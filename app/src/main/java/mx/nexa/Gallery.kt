@@ -235,7 +235,12 @@ private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit
                     Symbol(Mark.Heart,"Favorito",tint=if(e.uid in favorites) Color(0xFFFFACC2) else Color.White,heavy=e.uid in favorites)
                 }
             }
-            if((!tile.video && (canPresent || slides)) || removeCloud!=null) Box {
+            if(removeCloud!=null) {
+                IconButton(enabled=!locked,onClick=removeCloud) {
+                    Symbol(Mark.Bin,CloudRemoval.action,tint=if(locked) Color.Gray else Color.White)
+                }
+            }
+            if((!tile.video && (canPresent || slides)) || (tile.cloud?.privateItem!=true && (tile.cloud?.trashed ?: 0L)==0L)) Box {
                 IconButton(onClick={options=true}) { Symbol(Mark.More,"Más opciones",tint=Color.White) }
                 DropdownMenu(expanded=options,onDismissRequest={options=false}) {
                     if(tile.cloud?.privateItem!=true && (tile.cloud?.trashed ?: 0L)==0L) {
@@ -254,11 +259,6 @@ private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit
                         text={Text(if(slides) "Detener presentación" else "Presentación")},
                         leadingIcon={Symbol(Mark.Albums)},enabled=ready || slides,
                         onClick={options=false;info=false;toggleSlides()})
-                    if(removeCloud!=null) {
-                        if(!tile.video || tile.cloud?.privateItem!=true) HorizontalDivider()
-                        DropdownMenuItem(text={Text(CloudRemoval.action,color=if(locked) LocalContentColor.current else MaterialTheme.colorScheme.error)},
-                            leadingIcon={Symbol(Mark.Bin)},enabled=!locked,onClick={options=false;removeCloud()})
-                    }
                 }
             }
         }
@@ -652,6 +652,12 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={chosen=emptySet()}){Symbol(Mark.Close,"Cancelar selección")}
                 Text(selected.size.toString(),Modifier.padding(end=12.dp),fontWeight=FontWeight.SemiBold)
+                if(!bin && section!="Privada" && remote.isNotEmpty()) {
+                    TextButton(enabled=!busy,onClick={action=CloudRemoval.action}) {
+                        Symbol(Mark.Bin,sizeDp=19,tint=if(busy) LocalContentColor.current else MaterialTheme.colorScheme.error)
+                        Text(" "+CloudRemoval.action,color=if(busy) LocalContentColor.current else MaterialTheme.colorScheme.error)
+                    }
+                }
                 if(!bin && section!="Privada") TextButton(enabled=!busy,onClick={
                     input=places.optString(placeId(selected.first()))
                     action="Lugar"
@@ -685,12 +691,6 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                         app.act { pending.forEach { app.uploads.add(it.uri,it.album,owner,it) } }
                         chosen=emptySet()
                     }) { Text("Respaldar") }
-                }
-                if(!bin && section!="Privada" && remote.isNotEmpty()) {
-                    TextButton(enabled=!busy,onClick={action=CloudRemoval.action}) {
-                        Symbol(Mark.Bin,sizeDp=19,tint=if(busy) LocalContentColor.current else MaterialTheme.colorScheme.error)
-                        Text(" "+CloudRemoval.action,color=if(busy) LocalContentColor.current else MaterialTheme.colorScheme.error)
-                    }
                 }
                 if(remote.size==selected.size) {
                     val operations=when {
@@ -921,9 +921,8 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             if(pos>0) ({ slides=false;viewer=tiles[pos-1] }) else null,
             if(pos>=0 && following!=null) ({ viewer=following }) else null,
             slides,{slides=!slides},
-            if(!bin && section!="Privada" && tile.cloud!=null && pos>=0) ({
-                slides=false;viewer=null
-                chosen=setOf(tile.key)
+            if(!bin && section!="Privada" && tile.cloud!=null && byKey[tile.key]?.cloud?.uid==tile.cloud.uid) ({
+                slides=false
                 action=CloudRemoval.action
             }) else null,
             close={ slides=false;viewer=null },
@@ -932,7 +931,15 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     }
     var confirmation by remember(action) { mutableStateOf("") }
     if(action.isNotEmpty()) {
-        val affected=if(action==CloudRemoval.action) selected.filter { it.cloud!=null } else selected
+        // Keep the viewer open on cancel and never redirect a removal to a different backup.
+        val viewed=viewer
+        val affected=when {
+            action!=CloudRemoval.action -> selected
+            viewed==null -> selected.filter { it.cloud!=null }
+            else -> listOfNotNull(byKey[viewed.key]?.takeIf {
+                it.cloud!=null && it.cloud.uid==viewed.cloud?.uid && it.cloud.trashed==0L && !it.cloud.privateItem
+            })
+        }
         val guarded=action in listOf(CloudRemoval.action,"Eliminar definitivamente") && affected.size>=5
         val editing=action=="Renombrar" || action=="Álbum" || action=="Lugar"
         AlertDialog(onDismissRequest={action=""},title={Text("$action · ${affected.size}")},text={
@@ -954,6 +961,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             val operation=action
             val name=input.trim()
             val target=affected.toList()
+            if(operation==CloudRemoval.action) viewer=null
             action=""
             chosen=emptySet()
             app.task(operation) {
