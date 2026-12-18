@@ -22,14 +22,7 @@ object ReleaseCheck {
         val description get()=if(preview) "Versión preliminar $tag disponible" else "Versión estable $tag disponible"
     }
 
-    fun newer(current:String,tag:String):Boolean {
-        fun components(version:String)=version.removePrefix("v").split(".").map { it.toIntOrNull() ?: -1 }
-        val a=components(current)
-        val b=components(tag)
-        if(a.size!=3 || b.size!=3 || (a+b).any {it<0}) return false
-        for(i in 0..2) if(a[i]!=b[i]) return b[i]>a[i]
-        return false
-    }
+    fun newer(current:String,tag:String)=ReleasePolicy.newer(current,tag)
     private fun eligible(release:JSONObject,current:String,previews:Boolean):Update? {
         val tag=release.optString("tag_name")
         val preview=release.optBoolean("prerelease")

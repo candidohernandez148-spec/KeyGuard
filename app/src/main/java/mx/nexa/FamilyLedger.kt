@@ -52,6 +52,7 @@ internal class FamilyLedger(val chat:Long,val root:String,val identity:JSONObjec
     var keys=JSONObject()
     val files=linkedMapOf<String,SharedItem>()
     val activity=ArrayDeque<String>()
+    val noRemoval get()=!owner && devices.any { it.signer()==self.signer() && it.optBoolean("noRemoval") }
     val writable get()=owner || devices.any { it.signer()==self.signer() && !it.optBoolean("readOnly") }
     private fun log(line:String) {
         activity.addFirst(line)
@@ -146,10 +147,17 @@ internal class FamilyLedger(val chat:Long,val root:String,val identity:JSONObjec
         val uid=data.getString("uid")
         val old=files[uid]
         if(data.getString("op")=="add") {
-            if(old==null) files[uid]=SharedItem(id,id,author.user(),data)
+            if(old==null) files[uid]=SharedItem(id,id,author.user(),data.put("origin",FamilyKeys.fingerprint(author.signer())).put("favorite",false))
             return
         }
-        if(old==null || old.revision!=data.getLong("prev") || (author.signer()!=root && author.user()!=old.author)) return
+        if(old==null || old.purged) return
+        if(data.optString("op")=="favorite") {
+            if(old.trash==0L) files[uid]=old.copy(meta=JSONObject(old.meta.toString()).put("favorite",data.getBoolean("value")))
+            return
+        }
+        if(data.optString("op") !in setOf("trash","purge")) return
+        if(old.revision!=data.getLong("prev") || !FamilyPolicy.mayRemove(author.signer()==root,true,
+            author.user()==old.author,author.optBoolean("noRemoval"))) return
         if(old.purged) return
         if(data.optString("op")=="purge") {
             if(author.signer()==root && old.trash>0) {

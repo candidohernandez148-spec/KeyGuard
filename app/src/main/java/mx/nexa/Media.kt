@@ -144,7 +144,7 @@ class CameraWorker(ctx:Context,p:androidx.work.WorkerParameters):androidx.work.C
                     ensureActive()
                     check(MediaRules.allows(app.secrets.read("camera-kind"),item.mime))
                     check(FolderRules.selected(item.folderId,item.album,app.photoSelection()))
-                    app.vault.upload(item.uri,if(item.album.equals("Camera",true)) "Cámara" else item.album,item.stamp,item.date)
+                    app.backupPhoto(item)
                 }
                 processed[item.folderId]=count+1
             }

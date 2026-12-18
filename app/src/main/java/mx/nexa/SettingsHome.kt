@@ -31,22 +31,18 @@ internal enum class Preference(val title:String,val mark:Mark,val panel:Boolean=
 internal fun SettingsHome(location:String,backup:String,pending:Int,scroll:ScrollState,open:(Preference)->Unit) {
     val c=MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(bottom=24.dp)) {
-        SettingsGroup("Biblioteca",listOf(
-            Preference.Backup to backup,
-            Preference.Destination to location,
-            Preference.Family to "Invitar, unirse y elegir carpetas",
-            Preference.Storage to "Espacio por carpeta y caché",
-            Preference.Trash to "Conservación en Telegram"
-        ),open)
-        SettingsGroup("Protección",listOf(
+        SettingsGroup(SettingsSection.ACCOUNT.title,listOf(Preference.Destination to location),open)
+        SettingsGroup(SettingsSection.BACKUP.title,listOf(
+            Preference.Backup to backup,Preference.Transfers to "Red, velocidad y verificación",
+            Preference.Index to "Copias, historial y sincronización"),open)
+        SettingsGroup(SettingsSection.STORAGE.title,listOf(
+            Preference.Storage to "Uso por carpeta y estado de las copias",Preference.Trash to "Conservación en Telegram"),open)
+        SettingsGroup(SettingsSection.FAMILY.title,listOf(Preference.Family to "Invitaciones, permisos y actividad"),open)
+        SettingsGroup(SettingsSection.PRIVACY.title,listOf(
             Preference.Restore to if(pending>0) "$pending pendientes de revisión" else "Clave y recuperación de índices",
-            Preference.Index to "Copias, historial y sincronización",
-            Preference.Access to "Bloqueo y verificación de clave"
-        ),open)
-        SettingsGroup("Aplicación",listOf(
-            Preference.Look to "",Preference.Transfers to "",Preference.Tools to "",
-            Preference.Health to "",Preference.Updates to ""
-        ),open)
+            Preference.Access to "Bloqueo y verificación de clave"),open)
+        SettingsGroup(SettingsSection.APPEARANCE.title,listOf(Preference.Look to "Tema y reproducción"),open)
+        SettingsGroup(SettingsSection.SYSTEM.title,listOf(Preference.Tools to "",Preference.Health to "",Preference.Updates to ""),open)
         Text("NexaDrive "+BuildConfig.VERSION_NAME,Modifier.align(Alignment.CenterHorizontally).padding(top=18.dp),
             color=c.onSurfaceVariant,style=MaterialTheme.typography.labelMedium)
     }

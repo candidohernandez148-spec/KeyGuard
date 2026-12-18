@@ -1,6 +1,6 @@
 package mx.nexa
 
-import kotlinx.coroutines.CancellationException
+import java.util.concurrent.CancellationException
 
 data class Destination(val id:Long,val name:String,val groupId:Long?=null)
 

@@ -12,6 +12,7 @@ import java.io.File
 fun obj(type:String,vararg fields:Pair<String,Any>) = json("@type" to type,*fields)
 class MessageMissing:IllegalStateException("Falta un mensaje en Telegram")
 open class Telegram(private val ctx:Context,private val store:Secure,private val scope:CoroutineScope) {
+    internal val changes=MutableSharedFlow<Change>(extraBufferCapacity=128)
     val connection=MutableStateFlow("")
     val stage=MutableStateFlow("Configurar API")
     val delivery=MutableStateFlow(Delivery())
@@ -61,6 +62,8 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
                     continue
                 }
                 when(row.optString("@type")) {
+                    "updateNewMessage","updateMessageContent","updateDeleteMessages" ->
+                        parseChange(saved,row)?.let {changes.tryEmit(it)}
                     "updateConnectionState" -> connection.value=row.optJSONObject("state")?.optString("@type").orEmpty()
                     "updateAuthorizationState" -> {
                         val state=row.getJSONObject("authorization_state")

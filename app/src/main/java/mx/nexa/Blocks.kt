@@ -12,7 +12,8 @@ class Blocks(val context:Context,val store:Secure) {
     private val folder=File(context.cacheDir,"nx-blocks")
     val metered get()=context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
     @Volatile private var slowUntil=0L
-    val lanes get()=if(android.os.SystemClock.elapsedRealtime()<slowUntil || store.read("lanes")=="1") 1 else TransferTools.lanes(metered,(Runtime.getRuntime().maxMemory()/1048576).toInt())
+    @Volatile private var recentRate=0L
+    val lanes get()=if(android.os.SystemClock.elapsedRealtime()<slowUntil || store.read("lanes")=="1") 1 else SyncPolicy.lanes(metered,(Runtime.getRuntime().maxMemory()/1048576).toInt(),recentRate)
     fun size()=folder.listFiles()?.sumOf { it.length() } ?: 0L
     @Synchronized fun trim(limit:Long=0) {
         var total=size()
@@ -37,6 +38,10 @@ class Blocks(val context:Context,val store:Secure) {
     }
     suspend fun throttle(bytes:Long,start:Long) {
         val elapsed=android.os.SystemClock.elapsedRealtime()-start
+        if(bytes>262144 && elapsed>0) {
+            val measured=TransferTools.rate(bytes,elapsed)
+            recentRate=if(recentRate==0L) measured else (recentRate*3+measured)/4
+        }
         if(bytes>262144 && elapsed>2000 && bytes*1000/elapsed<524288) slowUntil=android.os.SystemClock.elapsedRealtime()+60000
         val global=store.read("limit-all")?.toIntOrNull() ?: 0
         val mobile=if(metered) store.read("limit-mobile")?.toIntOrNull() ?: 0 else 0

@@ -9,7 +9,7 @@ import org.json.*
 
 internal data class FamilyView(val account:Long=0,val chat:Long=0,val owner:Boolean=false,val write:Boolean=false,
     val fingerprint:String="",val members:List<JSONObject> = emptyList(),val items:List<SharedItem> = emptyList(),
-    val request:String="",val link:String="",val activity:List<String> = emptyList(),val newDevices:Int=0,val version:Long=0L,val ready:Boolean=false)
+    val request:String="",val link:String="",val activity:List<String> = emptyList(),val newDevices:Int=0,val noRemoval:Boolean=false,val version:Long=0L,val ready:Boolean=false)
 
 internal class FamilyLibrary(val app:Drive) {
     val view=MutableStateFlow(FamilyView())
@@ -176,20 +176,27 @@ internal class FamilyLibrary(val app:Drive) {
             c.remove("initial")
             c.remove("request")
             c.put("version",ledger.version).put("high",all.last().id)
+            val previousId=c.optLong("lastMedia")
+            val mediaAdded=list.count {FamilyPolicy.recent(it.author,account,it.trash>0,it.id,previousId)}
+            c.put("lastMedia",maxOf(previousId,list.maxOfOrNull { it.id } ?: 0L))
             val fingerprints=ledger.devices.map {FamilyKeys.fingerprint(it.signer())}.toSet()
             val previous=c.optJSONArray("knownDevices")
             if(previous!=null) {
                 val known=List(previous.length()){ previous.getString(it) }.toSet()
                 val added=fingerprints-known
-                if(added.isNotEmpty()) c.put("deviceAlert",added.size)
+                if(added.isNotEmpty()) {
+                    c.put("deviceAlert",added.size)
+                    runCatching { app.familyNotice(added.size,true) }
+                }
             }
             c.put("knownDevices",JSONArray(fingerprints.toList()))
             save(c)
             val list=ledger.files.values.distinctBy { it.hash }.filterNot { it.purged }.sortedByDescending { it.meta.optLong("date") }
+            runCatching {app.familyNotice(mediaAdded,false)}
             lastId=all.last().id
             warm=ledger
             view.value=base.copy(write=rights.second && ledger.writable,members=ledger.devices,items=list,ready=true,
-                activity=ledger.activity.toList(),version=ledger.version,request="",newDevices=c.optInt("deviceAlert"))
+                activity=ledger.activity.toList(),version=ledger.version,noRemoval=ledger.noRemoval,request="",newDevices=c.optInt("deviceAlert"))
             return channel to ledger
         } catch(e:Exception) {
             if(account==channel.account && e !is CancellationException) {
@@ -247,12 +254,19 @@ internal class FamilyLibrary(val app:Drive) {
         store.put(key,"1")
         sync()
     }
+    suspend fun setFavorite(item:SharedItem,enabled:Boolean) {
+        val (channel,ledger)=sync()
+        val current=requireNotNull(ledger.files[item.uid])
+        require(view.value.write && current.trash==0L && !current.purged && current.hash==item.hash)
+        channel.post(EVENT,ledger.event(json("op" to "favorite","prev" to -1L,"uid" to item.uid,"value" to enabled)))
+        sync()
+    }
     fun acknowledgeDevices() {
         val c=config()
         save(c.put("deviceAlert",0))
         view.value=view.value.copy(newDevices=0)
     }
-    suspend fun deviceAccess(signer:String,readOnly:Boolean?,expectedVersion:Long) {
+    suspend fun deviceAccess(signer:String,readOnly:Boolean?,expectedVersion:Long,noRemoval:Boolean?=null) {
         val (channel,ledger)=sync()
         require(ledger.owner && signer!=ledger.root && ledger.devices.any {it.signer()==signer})
         check(ledger.version==expectedVersion) { "Cambiaron los permisos. Revisa los dispositivos." }
@@ -260,7 +274,7 @@ internal class FamilyLibrary(val app:Drive) {
             when {
                 d.signer()!=signer->d
                 readOnly==null->null
-                else->JSONObject(d.toString()).put("readOnly",readOnly)
+                else->JSONObject(d.toString()).put("readOnly",readOnly).apply { if(noRemoval!=null) put("noRemoval",noRemoval) }
             }
         }
         channel.post(ROSTER,ledger.access(changed,readOnly==null))

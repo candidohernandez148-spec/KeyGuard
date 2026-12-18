@@ -112,7 +112,7 @@ internal suspend fun FamilyLibrary.publish(uri:Uri,title:String,mime:String,fold
                 store.put(stamp,resume.toString())
                 id
             }
-            if(existing!=0L || expected!=null) {
+            if(existing!=0L || expected!=null || store.read("verify-upload")=="yes") {
                 val recovered=FamilyKeys.cipher(key,channel.read(id,tag),ledger.scope+tag,true)
                 check(recovered.contentEquals(data)) { "Bloque incompleto. Se conserva el original." }
             }
@@ -123,6 +123,11 @@ internal suspend fun FamilyLibrary.publish(uri:Uri,title:String,mime:String,fold
     check(length>0 && (size<=0 || length==size) && index==parts.length() && checkHash.digest().b64()==digest)
     val body=json("op" to "add","uid" to uid,"title" to Rules.safeName(title),"mime" to mime,
         "folder" to folder.take(100),"date" to date,"size" to length,"hash" to digest,"parts" to parts,"key" to key.b64())
+    if(mime.startsWith("video/")) runCatching {
+        app.contentResolver.query(uri,arrayOf("duration"),null,null,null)?.use {
+            if(it.moveToFirst()) body.put("duration",it.getLong(0))
+        }
+    }
     (thumb ?: app.thumbnail(uri))?.let {body.put("thumb",it)}
     val (_,latest)=sync()
     guard()
@@ -158,7 +163,7 @@ internal suspend fun FamilyLibrary.trash(selection:List<SharedItem>,restore:Bool
     require(view.value.write)
     val targets=selection.map { row->
         val actual=requireNotNull(ledger.files[row.uid])
-        require(row.revision==actual.revision && (actual.trash>0)==restore && (ledger.owner || actual.author==account))
+        require(row.revision==actual.revision && (actual.trash>0)==restore && FamilyPolicy.mayRemove(ledger.owner,ledger.writable,actual.author==account,ledger.noRemoval))
         actual
     }
     for(row in targets) {

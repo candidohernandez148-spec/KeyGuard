@@ -31,6 +31,7 @@ import kotlinx.coroutines.*
 
 class Main:FragmentActivity() {
     private val app get()=application as Drive
+    private var familyReview by mutableStateOf(false)
     private var familyLink by mutableStateOf("")
     private var shortcut by mutableIntStateOf(-1)
     private var mode by mutableIntStateOf(0)
@@ -40,6 +41,7 @@ class Main:FragmentActivity() {
     private var incoming by mutableStateOf(emptyList<Uri>())
     @Suppress("DEPRECATION")
     private fun accept(i:Intent?) {
+        familyReview=i?.getBooleanExtra("familyReview",false)==true
         shortcut=i?.getIntExtra("tab",-1) ?: -1
         updates=i?.getBooleanExtra("updates",false)==true
         val incomingLink=when(i?.action) {
@@ -415,6 +417,9 @@ class Main:FragmentActivity() {
             }
         }
         LaunchedEffect(familyState.account) { if(familyState.account==0L && !app.family.exists()) shared=false }
+        LaunchedEffect(familyReview) {
+            if(familyReview) {tab=2;setting=Preference.Family;familyReview=false}
+        }
         LaunchedEffect(familyLink) {
             if(familyLink.isNotEmpty()) {tab=2;setting=Preference.Family}
         }
@@ -642,6 +647,14 @@ class Main:FragmentActivity() {
                             }
                             Preference.Backup -> {
                                 SectionTitle("Respaldo de fotos y videos")
+                                if(android.os.Build.VERSION.SDK_INT>=28) {
+                                    var compact by remember {mutableStateOf(app.secrets.read("quality")=="compact")}
+                                    Row(verticalAlignment=Alignment.CenterVertically) {
+                                        Text("Ahorrar espacio en fotos JPEG",Modifier.weight(1f))
+                                        Switch(compact,{ compact=it; app.secrets.put("quality",if(it) "compact" else "original") },enabled=!busy)
+                                    }
+                                    Text(if(compact) "Copias automáticas nuevas de hasta 2560 px. Pueden perder detalle y metadatos. Los videos y los originales del teléfono se conservan." else "Calidad original para fotos y videos.",fontSize=13.sp)
+                                }
                                 if(!cameraEnabled && !backup) OutlinedButton(enabled=!busy,onClick={
                                     familyLink=""
                                     app.requestSetup()

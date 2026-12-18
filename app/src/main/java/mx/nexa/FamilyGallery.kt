@@ -42,6 +42,7 @@ internal fun FamilyGallery(app:Drive,tab:Int,settings:()->Unit) {
     var search by remember {mutableStateOf(tab==5)}
     var album by remember {mutableStateOf("")}
     var permanent by remember {mutableStateOf(false)}
+    var starred by remember {mutableStateOf(false)}
     var bin by remember {mutableStateOf(false)}
     var selected by remember {mutableStateOf(setOf<String>())}
     var active by remember {mutableStateOf("")}
@@ -52,12 +53,12 @@ internal fun FamilyGallery(app:Drive,tab:Int,settings:()->Unit) {
         if(!resumed) return@LaunchedEffect
         while(isActive) {
             if(!family.busy.value && app.ready.value && family.exists()) family.launch {sync()}.join()
-            delay(60000)
+            delay(SyncPolicy.fallbackMs)
         }
     }
-    fun allowed(row:SharedItem)=view.write && (view.owner || row.author==view.account)
-    val visible=remember(view.items,query,bin,album) {
-        view.items.filter { (it.trash>0)==bin && (album.isEmpty() || it.meta.optString("folder")==album) && (it.title.contains(query,true) || it.meta.optString("folder").contains(query,true) || it.author.toString().contains(query)) }
+    fun allowed(row:SharedItem)=FamilyPolicy.mayRemove(view.owner,view.write,row.author==view.account,view.noRemoval)
+    val visible=remember(view.items,query,bin,album,starred) {
+        view.items.filter { (it.trash>0)==bin && (!starred || it.meta.optBoolean("favorite")) && (album.isEmpty() || it.meta.optString("folder")==album) && (it.title.contains(query,true) || it.meta.optString("folder").contains(query,true) || it.author.toString().contains(query)) }
     }
     val grid=rememberLazyGridState()
     val navigation=rememberCoroutineScope()
@@ -110,11 +111,12 @@ internal fun FamilyGallery(app:Drive,tab:Int,settings:()->Unit) {
                 IconButton(onClick=settings) { Symbol(Mark.Settings,"Administrar almacenamiento") }
                 if(view.write && !bin) IconButton(onClick={picker.launch(arrayOf("image/*","video/*"))}) { Symbol(Mark.Cloud,"Subir fotos o videos") }
                 IconButton(onClick={search=!search;query=""}) { Symbol(Mark.Search,"Buscar en la biblioteca") }
-                TextButton(onClick={bin=!bin;active=""}) { Text(if(bin) "Ver fotos" else "Papelera") }
+                TextButton(onClick={bin=!bin;starred=false;active=""}) { Text(if(bin) "Ver fotos" else "Papelera") }
                 IconButton(enabled=!busy,onClick={family.launch {sync()}}) { Symbol(Mark.Sync,"Sincronizar") }
             }
         }
         if(tab==4 && selected.isEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            if(!bin) FilterChip(selected=starred,onClick={starred=!starred},label={Text("Favoritos")})
             (listOf("")+view.items.map {it.meta.optString("folder")}.filter {it.isNotEmpty()}.distinct().sorted()).forEach {label->
                 FilterChip(selected=album==label,onClick={album=label},label={Text(label.ifBlank {"Todos"})})
             }
@@ -136,7 +138,12 @@ internal fun FamilyGallery(app:Drive,tab:Int,settings:()->Unit) {
                     contentAlignment=Alignment.Center) {
                     if(bytes!=null) AsyncImage(bytes,row.title,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
                     else Text(row.title,Modifier.padding(8.dp),maxLines=2)
-                    if(row.video) Symbol(Mark.Play,"Video",tint=Color.White)
+                    if(row.video) {
+                        Symbol(Mark.Play,"Video",tint=Color.White)
+                        val duration=MediaRules.duration(row.meta.optLong("duration"))
+                        if(duration.isNotEmpty()) Text(duration,Modifier.align(Alignment.BottomEnd).background(Color(0x99000000)).padding(3.dp),color=Color.White)
+                    }
+                    if(row.meta.optBoolean("favorite")) Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {Symbol(Mark.Heart,"Favorito",16,Color.White,true)}
                     if(checked) Box(Modifier.fillMaxSize().background(Color(0x990F1640)),contentAlignment=Alignment.Center) {Text("✓",color=Color.White,style=MaterialTheme.typography.headlineLarge)}
                 }
             }
@@ -185,6 +192,16 @@ private fun FamilyViewer(app:Drive,row:SharedItem,remove:(()->Unit)?,close:()->U
     var info by remember {mutableStateOf(false)}
     var options by remember {mutableStateOf(false)}
     val busy by app.family.busy.collectAsState()
+    val current by app.family.view.collectAsState()
+    var hidden by remember { mutableStateOf(false) }
+    var gesture by remember {mutableIntStateOf(0)}
+    LaunchedEffect(info,options,gesture,file) {
+        if(file!=null && !info && !options) {delay(4500);hidden=true}
+    }
+    val favorite=row.meta.optBoolean("favorite")
+    val alias=remember(row.uid,current.chat) {
+        app.secrets.read(app.family.aliasKey(current.chat,row.meta.optString("origin")))
+    }
     val export=rememberLauncherForActivityResult(CreateDocument(row.meta.getString("mime"))) {uri->
         if(uri!=null) app.family.copyOut(row,uri)
     }
@@ -201,9 +218,12 @@ private fun FamilyViewer(app:Drive,row:SharedItem,remove:(()->Unit)?,close:()->U
     }
     Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.SecureOn)) {
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
+            if(!hidden || info || options) Row(verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick=close){Symbol(Mark.Back,"Volver",tint=Color.White)}
                 Text(row.title,Modifier.weight(1f),maxLines=1,color=Color.White,overflow=TextOverflow.Ellipsis)
+                if(current.write) IconButton(enabled=!busy,onClick={app.family.launch {setFavorite(row,!favorite)}}) {
+                    Symbol(Mark.Heart,"Favorito compartido",tint=if(favorite) Color(0xFFFFACC2) else Color.White,heavy=favorite)
+                }
                 IconButton(onClick={info=!info}){Symbol(Mark.Info,"Detalles",tint=Color.White)}
                 if(remove!=null) IconButton(onClick=remove){Symbol(Mark.Bin,"Eliminar de la nube",tint=Color.White)}
                 Box {
@@ -224,19 +244,31 @@ private fun FamilyViewer(app:Drive,row:SharedItem,remove:(()->Unit)?,close:()->U
                         var zoom by remember {mutableFloatStateOf(1f)}
                         var offset by remember {mutableStateOf(Offset.Zero)}
                         AsyncImage(source,row.title,Modifier.fillMaxSize().pointerInput(Unit) {
-                            detectTapGestures(onDoubleTap={zoom=if(zoom>1f) 1f else 2.5f;offset=Offset.Zero})
+                            detectTapGestures(onTap={hidden=!hidden;gesture++},onDoubleTap={point->
+                                zoom=if(zoom>1f) 1f else 2.5f
+                                offset=Offset((size.width/2f-point.x)*(zoom-1),(size.height/2f-point.y)*(zoom-1))
+                            })
                         }.pointerInput(Unit) {
-                            detectTransformGestures {_,pan,factor,_->
+                            var down=0f
+                            detectTransformGestures {center,pan,factor,_->
+                                val previous=zoom
                                 zoom=(zoom*factor).coerceIn(1f,6f)
+                                if(zoom==1f && previous==1f) {
+                                    down=(down+pan.y).coerceAtLeast(0f)
+                                    if(down>size.height*.22f) {down=0f;close()}
+                                } else down=0f
+                                val anchor=Offset(center.x-size.width/2f,center.y-size.height/2f)
+                                val moved=(offset-anchor)*(zoom/previous)+anchor+pan
                                 val x=size.width*(zoom-1)/2
                                 val y=size.height*(zoom-1)/2
-                                offset=Offset((offset.x+pan.x).coerceIn(-x,x),(offset.y+pan.y).coerceIn(-y,y))
+                                offset=Offset(moved.x.coerceIn(-x,x),moved.y.coerceIn(-y,y))
                             }
                         }.graphicsLayer(scaleX=zoom,scaleY=zoom,translationX=offset.x,translationY=offset.y),contentScale=ContentScale.Fit)
                     }
                 }
             }
             if(info) Column(Modifier.fillMaxWidth().heightIn(max=190.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                if(alias!=null) Text(alias,color=Color.White)
                 Text("Respaldo de "+if(row.author==app.td.saved) "tu cuenta" else "la cuenta "+row.author,color=Color.White)
                 Text(row.meta.optString("folder")+" · "+android.text.format.Formatter.formatFileSize(app,row.meta.getLong("size")),color=Color.LightGray)
                 Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.meta.optLong("date"))),color=Color.LightGray)

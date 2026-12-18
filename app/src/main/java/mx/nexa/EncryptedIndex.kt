@@ -19,6 +19,11 @@ class EncryptedIndex(private val context:Context,private val store:Secure) {
     private fun encode(s:String,e:Entry,key:ByteArray)=IndexDb.Record(s,e.id,
         Engine.transform(key,e.meta.toString().toByteArray(),"$s/${e.id}".toByteArray(),false))
 
+    private fun decodedPages(scope:String,decode:(IndexDb.Record)->Entry?):List<Entry> {
+        return db.runInTransaction(java.util.concurrent.Callable {
+            IndexPages.read({cursor->dao.page(scope,cursor,IndexPages.size)},{it.number},decode)
+        })
+    }
     fun read(account:Long,chat:Long,key:ByteArray):List<Entry> {
         val s=scope(account,chat,key)
         val legacy="index-$chat"
@@ -35,7 +40,7 @@ class EncryptedIndex(private val context:Context,private val store:Secure) {
             store.remove(legacy)
         }
         var damaged=false
-        val result=dao.load(s).mapNotNull { row ->
+        val result=decodedPages(s) { row ->
             try { decode(row,key) } catch(_:SecurityException) {damaged=true;null}
             catch(_:org.json.JSONException) {damaged=true;null}
             catch(_:IllegalArgumentException) {damaged=true;null}
@@ -47,7 +52,7 @@ class EncryptedIndex(private val context:Context,private val store:Secure) {
     // Staged rows never appear in the live index. Reuse only after matching the current Telegram revision.
     private fun stage(account:Long,chat:Long,key:ByteArray)="scan/"+scope(account,chat,key)
     fun staged(account:Long,chat:Long,key:ByteArray):Map<Long,Entry> =
-        dao.load(stage(account,chat,key)).mapNotNull { row ->
+        decodedPages(stage(account,chat,key)) { row ->
             try { decode(row,key) }
             catch(_:SecurityException) { null }
             catch(_:IllegalArgumentException) { null }

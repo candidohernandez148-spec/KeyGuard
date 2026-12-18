@@ -60,7 +60,9 @@ class Drive:Application(),coil.ImageLoaderFactory {
         td=Telegram(this,secrets,scope)
         vault=Vault(this,td,secrets)
         uploads=Queue(this)
+        cacheDir.resolve("compact").deleteRecursively()
         network.start()
+        listenChanges()
         scope.launch { combine(ready,pin,td.location) { a,b,c -> Triple(a,b,c) }.collect { notifyPicker() } }
         scope.launch { uploads.observe() }
         scope.launch { monitor() }

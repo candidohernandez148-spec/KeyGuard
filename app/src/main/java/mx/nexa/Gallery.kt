@@ -66,12 +66,13 @@ private fun PhotoTile(tile:Tile,app:Drive,selected:Boolean,click:()->Unit,hold:(
     val bytes by produceState<ByteArray?>(null,tile.key,tile.cloud?.uid) {
         if(tile.local==null && tile.cloud!=null) value=withContext(Dispatchers.IO) { app.vault.thumbnail(tile.cloud) }
     }
-    val request=remember(tile.key,bytes,tile.local?.stamp,tile.cloud?.uid) {
+    val thumbSize=if(cover) 512 else if(Runtime.getRuntime().maxMemory()<256L*1048576) 224 else 320
+    val request=remember(tile.key,bytes,tile.local?.stamp,tile.cloud?.uid,thumbSize) {
         ImageRequest.Builder(context).data(tile.local?.uri ?: bytes)
-            .diskCachePolicy(CachePolicy.DISABLED).size(320).apply {
+            .diskCachePolicy(CachePolicy.DISABLED).size(thumbSize).apply {
                 if(tile.video && tile.local!=null) decoderFactory(VideoFrameDecoder.Factory())
                 if(tile.local==null && tile.cloud!=null && !tile.cloud.privateItem)
-                    memoryCacheKey("thumb/"+app.td.saved+"/"+app.td.owner+"/"+tile.cloud.uid)
+                    memoryCacheKey("thumb/"+thumbSize+"/"+app.td.saved+"/"+app.td.owner+"/"+tile.cloud.uid)
                 if(tile.cloud?.privateItem==true) memoryCachePolicy(CachePolicy.DISABLED)
             }.build()
     }
@@ -297,10 +298,16 @@ private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit
                                 if(event.changes.size>1 || (event.changes.first().position-down.position).getDistance()>viewConfiguration.touchSlop) taps=false
                                 val pan=event.calculatePan()
                                 if(pinch) {
+                                    val prior=zoom
                                     zoom=(zoom*event.calculateZoom()).coerceIn(1f,6f)
+                                    val anchor=event.calculateCentroid(useCurrent=false)
+                                    val moved=if(anchor==Offset.Unspecified) shift+pan else {
+                                        val focal=anchor-Offset(size.width/2f,size.height/2f)
+                                        (shift-focal)*(zoom/prior)+focal+pan
+                                    }
                                     val x=size.width*(zoom-1f)/2
                                     val y=size.height*(zoom-1f)/2
-                                    shift=Offset((shift.x+pan.x).coerceIn(-x,x),(shift.y+pan.y).coerceIn(-y,y))
+                                    shift=Offset(moved.x.coerceIn(-x,x),moved.y.coerceIn(-y,y))
                                 } else swipe+=pan
                                 event.changes.forEach { it.consume() }
                             } while(event.changes.any { it.pressed })
@@ -560,8 +567,9 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                 val t=cells[i] ?: continue
                 if(t.cloud?.privateItem==true || (t.video && t.local!=null)) continue
                 val source=t.local?.uri ?: withContext(Dispatchers.IO) { t.cloud?.let(app.vault::thumbnail) } ?: continue
-                loader.execute(ImageRequest.Builder(context).data(source).size(320)
-                    .apply {if(t.local==null && t.cloud!=null) memoryCacheKey("thumb/"+app.td.saved+"/"+app.td.owner+"/"+t.cloud.uid)}
+                val thumbSize=if(Runtime.getRuntime().maxMemory()<256L*1048576) 224 else 320
+                loader.execute(ImageRequest.Builder(context).data(source).size(thumbSize)
+                    .apply {if(t.local==null && t.cloud!=null) memoryCacheKey("thumb/"+thumbSize+"/"+app.td.saved+"/"+app.td.owner+"/"+t.cloud.uid)}
                     .diskCachePolicy(CachePolicy.DISABLED).build())
             }
         }

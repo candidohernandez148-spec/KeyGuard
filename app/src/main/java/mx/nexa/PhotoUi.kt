@@ -24,20 +24,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.text.Normalizer
 
-object PhotoLabels {
-    private val locale=Locale.forLanguageTag("es-MX")
-    private val short=DateTimeFormatter.ofPattern("EEE, d 'de' MMM",locale)
-    private val long=DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy",locale)
-    fun day(date:LocalDate,today:LocalDate)=when(date) {
-        today -> "Hoy"
-        today.minusDays(1) -> "Ayer"
-        else -> date.format(if(today.year==date.year) short else long).replaceFirstChar { it.uppercase(locale) }
-    }
-    private val accents=Regex("\\p{M}+")
-    fun normalize(value:String)=Normalizer.normalize(value.trim(),Normalizer.Form.NFD).replace(accents,"").lowercase(locale)
-    fun match(normalizedQuery:String,index:String)=normalizedQuery.split(' ').all { index.contains(it) }
-}
-
 enum class Mark(val svg:String) {
     Photos("M5 3H19Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19V5Q3 3 5 3Z M3 17L9 11L14 16L17 13L21 17 M15 7A1.5 1.5 0 1 0 18 7A1.5 1.5 0 1 0 15 7"),
     Albums("M7 3H19Q21 3 21 5V15Q21 17 19 17H8Q6 17 6 15V5Q6 3 7 3Z M2 8V18Q2 21 5 21H16 M7 14L11 10L14 13L17 10L21 14"),

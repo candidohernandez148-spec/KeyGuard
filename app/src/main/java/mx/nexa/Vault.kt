@@ -297,6 +297,11 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
     }
     private suspend fun commit(meta:JSONObject) {
         val id=push(meta.toString().toByteArray(),INDEX)
+        if(store.read("verify-upload")=="yes") {
+            val remote=Reliability.read {td.read(td.message(id),INDEX)}
+            val confirmed=JSONObject(Engine.transform(key,remote,INDEX.toByteArray(),true).decodeToString())
+            check(confirmed.getString("sha")==meta.getString("sha") && confirmed.getJSONArray("parts").toString()==meta.getJSONArray("parts").toString())
+        }
         val added=unpack(id,meta)
         save(listOf(added)+entries.value)
         history("Subida",added)
@@ -319,7 +324,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         if(group.length()==0) records.remove(size.toString())
         store.put(exclusionsKey,records.toString())
     }
-    suspend fun upload(uri:Uri,folder:String,source:String="",date:Long=0L,manualAt:Long=0L) {
+    suspend fun upload(uri:Uri,folder:String,source:String="",date:Long=0L,manualAt:Long=0L,derivative:LocalMedia?=null) {
         val cr=ctx.contentResolver
         val details=cr.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE),null,null,null)?.use {
             if(it.moveToFirst()) it.getString(0) to (if(it.isNull(1)) -1L else it.getLong(1)) else null
@@ -327,7 +332,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         // A file URI has no ContentProvider cursor. Resolve its size before selecting
         // the block format and comparing exclusions, just like a MediaStore URI.
         val local=if(uri.scheme=="file") uri.path?.let { File(it) }?.takeIf { it.isFile } else null
-        val name=details?.first ?: local?.name ?: "Archivo"
+        val name=derivative?.name ?: details?.first ?: local?.name ?: "Archivo"
         val length=details?.second?.takeIf { it>=0 } ?: local?.length() ?: -1L
         val trash=entries.value.filter { it.trashed>0 && (length<0 || length==it.size) }
         val records=exclusions()
@@ -344,8 +349,9 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         }
         if(source.isNotBlank() && entries.value.any { it.source==source && it.trashed==0L }) return
         td.verifyDestination()
+        val prefix=if(length>=1048576L) ctx.quickPrefix(uri) else null
         if(store.read("dedup")!="off") {
-            val candidates=entries.value.filter { it.trashed==0L && (manualAt==0L || !it.privateItem) && (length<0L || it.size==length) }
+            val candidates=entries.value.filter { it.trashed==0L && (manualAt==0L || !it.privateItem) && (length<0L || SyncPolicy.quickMatch(length,it.size,prefix,it.meta.optString("prefix"))) }
             if(candidates.isNotEmpty()) {
                 progress.value="Buscando duplicados"
                 val fingerprint=ctx.hashLocal(uri)
@@ -361,7 +367,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         val parts=JSONArray()
         val digest=MessageDigest.getInstance("SHA-256")
         var size=0L
-        val stamp=MessageDigest.getInstance("SHA-256").digest("partial-${td.owner}-$uri-$folder".toByteArray()).b64()
+        val stamp=MessageDigest.getInstance("SHA-256").digest("partial-${td.owner}-${if(derivative!=null) "compact-"+derivative.stamp else uri.toString()}-$folder".toByteArray()).b64()
         val previous=store.read(stamp)?.takeUnless { it=="{}" }?.let { JSONObject(it) }
         val chunk=previous?.optInt("chunk",CHUNK) ?: if(length>2L*CHUNK && blocks.lanes==1) CHUNK/2 else CHUNK
         require(chunk==CHUNK || chunk==CHUNK/2)
@@ -402,7 +408,12 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
                             val existing=if(reuse!=null && reuse>0) try {
                                 reuse.takeIf { td.message(it).optJSONObject("content")?.optJSONObject("caption")?.optString("text")==tag }
                             } catch(_:MessageMissing) { null } else null
-                            Triple(existing ?: push(bytes,tag),hash,bytes.size)
+                            val message=existing ?: push(bytes,tag)
+                            if(existing!=null || store.read("verify-upload")=="yes") {
+                                val remote=Reliability.read {td.read(td.message(message),tag)}
+                                Integrity.verifyBlock(hash.bytes(),Engine.transform(key,remote,tag.toByteArray(),true))
+                            }
+                            Triple(message,hash,bytes.size)
                         })
                     }
                     for(job in jobs) {
@@ -420,7 +431,7 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         }
         check(length<0 || size==length) { "El archivo cambió durante la subida" }
         val hash=digest.digest().b64()
-        val mime=cr.getType(uri) ?: "application/octet-stream"
+        val mime=derivative?.mime ?: cr.getType(uri) ?: "application/octet-stream"
         val meta=json("chunk" to chunk,"name" to name,"folder" to folder,"size" to size,"uid" to token,"parts" to parts,
             "sha" to hash,"mime" to mime,"source" to source,"date" to (date.takeIf { it>0 } ?: System.currentTimeMillis()))
         if(mime.startsWith("video/")) runCatching {
@@ -428,7 +439,9 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
                 if(it.moveToFirst() && it.getLong(0)>0L) meta.put("duration",it.getLong(0))
             }
         }
-        if(GalleryRules.media(mime)) ctx.thumbnail(uri)?.let { meta.put("thumb",it) }
+        if(derivative!=null) meta.put("compact",true)
+        if(GalleryRules.media(mime)) ctx.thumbnail(derivative?.uri ?: uri)?.let { meta.put("thumb",it) }
+        prefix?.let {meta.put("prefix",it)}
         commit(meta)
         if(manualAt>0) allowAgain(hash,size)
         store.remove(stamp)

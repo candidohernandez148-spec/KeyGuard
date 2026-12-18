@@ -9,3 +9,8 @@ buildscript {
         classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.1.20'
     }
 }
+
+configure(subprojects.findAll { it.name != "app" }) {
+    apply plugin: "org.jetbrains.kotlin.jvm"
+    kotlin { jvmToolchain(17) }
+}

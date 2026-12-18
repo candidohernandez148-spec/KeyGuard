@@ -2,3 +2,5 @@ pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal()
 dependencyResolutionManagement { repositories { google { content { includeGroupByRegex "androidx.*"; includeGroupByRegex "com[.]android.*"; includeGroupByRegex "com[.]google[.]android.*"; includeGroupByRegex "com[.]google[.]mlkit.*"; includeGroupByRegex "com[.]google[.]firebase.*"; includeGroupByRegex "com[.]google[.]datatransport.*" } }; mavenCentral() } }
 rootProject.name='NexaDrive'
 include ':app'
+include ':core-telegram', ':core-storage', ':core-sync', ':core-database', ':core-crypto'
+include ':feature-gallery', ':feature-backup', ':feature-family', ':feature-settings', ':feature-updates', ':design-system'

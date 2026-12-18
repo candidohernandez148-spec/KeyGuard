@@ -24,6 +24,9 @@ public abstract class IndexDb extends RoomDatabase {
         @Query("SELECT * FROM items WHERE scope=:scope ORDER BY number DESC")
         List<Record> load(String scope);
 
+        @Query("SELECT * FROM items WHERE scope=:scope AND number<:cursor ORDER BY number DESC LIMIT :count")
+        List<Record> page(String scope, long cursor, int count);
+
         @Insert(onConflict = OnConflictStrategy.REPLACE)
         void write(Record row);
 

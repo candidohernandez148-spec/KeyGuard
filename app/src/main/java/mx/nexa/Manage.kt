@@ -210,6 +210,10 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                             }
                             }
                             Preference.Transfers -> {
+                            Toggle("Verificar cada carga por descarga",store.read("verify-upload")=="yes",!busy) {
+                                store.put("verify-upload",if(it) "yes" else "no")
+                            }
+                            Text("Comprueba cada bloque cifrado antes de confirmar la copia. Aumenta el tráfico de datos.",fontSize=12.sp)
                             Row(verticalAlignment=Alignment.CenterVertically) {
                                 Text("Notificación con pausa entre bloques",Modifier.weight(1f))
                                 Switch(notices,{ on-> if(on && Build.VERSION.SDK_INT>=33) noticePermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) else { notices=on;store.put("notify-work",if(on) "yes" else "no") } })
@@ -357,6 +361,7 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                             var history by remember {mutableStateOf(false)}
                             TextButton(onClick={history=!history}) {Text(if(history) "Ocultar novedades" else "Historial de novedades")}
                             if(history) {
+                                Text("1.3.0 · Sincronización por eventos, ahorro de espacio, nuevas opciones de familia y ajustes reorganizados.")
                                 Text("1.2.0 · Estado del almacenamiento, reproducción por bloques y permisos por dispositivo.")
                                 Text("1.1.3 · Configuración de carpetas y destino al iniciar sesión.")
                                 Text("1.1.2 · Desvincular canales en este teléfono y conservar los archivos.")

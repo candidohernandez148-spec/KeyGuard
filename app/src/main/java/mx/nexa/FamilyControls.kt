@@ -13,6 +13,7 @@ internal fun FamilyControls(service:FamilyLibrary,state:FamilyView,busy:Boolean,
     var activity by remember(state.chat) {mutableStateOf(false)}
     val key=service.maintenanceKey(state.chat)
     var automatic by remember(key) {mutableStateOf(service.store.read(key)!=null)}
+    SharedAlerts(service,state)
     if(state.newDevices>0) {
         Surface(shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.tertiaryContainer) {
             Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -39,6 +40,18 @@ internal fun FamilyControls(service:FamilyLibrary,state:FamilyView,busy:Boolean,
                 Column(Modifier.padding(12.dp)) {
                     Text(when { i==0->"Propietario";device.user()==state.account->"Mi cuenta";else->"Cuenta "+device.user()})
                     Text(code,style=MaterialTheme.typography.bodySmall)
+                    DeviceName(service,state.chat,code)
+                    if(state.owner && i>0 && !readOnly) {
+                        val denied=device.optBoolean("noRemoval")
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text("Retirar sus aportes",Modifier.weight(1f))
+                            Switch(!denied,{enabled->
+                                ask(if(enabled) "¿Permitir que retire sus archivos compartidos?" else "¿Conservar sus aportes en la galería aunque tenga permiso de subir?") {
+                                    service.launch {deviceAccess(device.signer(),false,state.version,!enabled)}
+                                }
+                            },enabled=!busy)
+                        }
+                    }
                     if(i>0) Text(if(readOnly) "Solo lectura" else "Puede aportar si Telegram lo permite",style=MaterialTheme.typography.bodySmall)
                     if(state.owner && i>0) Row {
                         TextButton(enabled=!busy,onClick={
