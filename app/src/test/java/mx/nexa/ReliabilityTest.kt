@@ -6,6 +6,24 @@ import kotlinx.coroutines.*
 import java.io.IOException
 
 class ReliabilityTest {
+    @Test fun retriesReadsWithBackoffButNotRateLimits()=runBlocking {
+        val waits=mutableListOf<Long>()
+        var attempts=0
+        val answer=Reliability.read({waits.add(it)}) {
+            if(++attempts<3) throw IOException()
+            "ok"
+        }
+        assertEquals("ok",answer)
+        assertEquals(listOf(600L,1200L),waits)
+        for(cause in listOf(TelegramFailure(429,"pause"),SecurityException(),CancellationException())) {
+            val failure=runCatching { Reliability.read<Unit>({error("Unexpected retry")}) {throw cause} }
+            assertSame(cause,failure.exceptionOrNull())
+        }
+    }
+    @Test fun malformedOrderCannotComplete()=runBlocking {
+        assertFalse(Reliability.scan<Long>({listOf(4L,9L)},{it},{}) {error("invalid page")})
+        assertFalse(Reliability.scan<Long>({listOf(4L,0L)},{it},{}) {error("invalid id")})
+    }
     @Test fun delayedAndOverlappingPages()=runBlocking {
         val seen=mutableListOf<Long>()
         val pages=ArrayDeque(listOf(emptyList(),listOf(9L,7L),listOf(7L,3L),emptyList(),emptyList()))

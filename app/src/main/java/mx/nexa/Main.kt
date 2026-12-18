@@ -637,10 +637,21 @@ class Main:FragmentActivity() {
                         if(verifiedLink!=null) Text("Última comprobación · "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(verifiedLink)),fontSize=12.sp)
                         Button(enabled=!busy,onClick={confirmLink=true}){Text(if(verifiedLink==null) "Vincular con Telegram" else "Actualizar vinculación")}
                         OutlinedButton(enabled=!busy,onClick={verify {app.verifyLink()}}) {Text("Comprobar clave y destino")}
+                        val recoveryStatus by app.loginStatus.collectAsState()
+                        val destinations by app.indexResults.collectAsState()
+                        val pendingIds by app.pendingIndexes.collectAsState()
+                        if(recoveryStatus.isNotBlank()) Text(recoveryStatus,style=MaterialTheme.typography.bodySmall)
+                        destinations.forEach { (id,result)->
+                            Text(result,style=MaterialTheme.typography.bodySmall,
+                                color=if(id in pendingIds) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
+                        }
+                        if(pendingIds.isNotEmpty()) Button(enabled=!busy,onClick={app.refreshLibrary(true)}) {
+                            Text("Reintentar pendientes (${pendingIds.size})")
+                        }
                         OutlinedButton(enabled=!busy,onClick={app.refreshLibrary()}) {Text("Recuperar todos los índices")}
                         OutlinedButton(onClick={if(show) show=false else verify {show=true}}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.9.1 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 0.9.2 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión")}
                     }
                 }

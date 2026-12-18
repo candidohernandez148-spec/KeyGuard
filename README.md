@@ -175,3 +175,11 @@ Si Android limita el acceso, usa Dar acceso o Permisos en el selector. No se enu
 - En Ajustes elige fotos, videos o ambos para el respaldo automático. El horario y la detección de cambios dependen de Android. Las carpetas recién detectadas necesitan selección explícita. Los filtros se aplican al respaldo de la galería, sin alterar cargas manuales ni tareas de documentos.
 - Comprobar clave y destino verifica la copia de recuperación en Mensajes guardados sin reemplazarla. Conserva tu clave y credenciales de API independientemente.
 - El instalador muestra el progreso para nuevas versiones estables publicadas con su archivo de verificación. Las compilaciones de Actions no se publican automáticamente.
+
+## 0.9.2 · Recuperación de índices
+
+Al abrir la bóveda y al seleccionar un canal se revisa el índice de Telegram. Ajustes → Recuperación con Telegram muestra el resultado de cada destino. Reintentar pendientes revisa solo los que faltan en esta sesión. Recuperar todos los índices vuelve a revisar todos los canales registrados y Mensajes guardados.
+
+Los avances se cifran y se separan del índice visible por cuenta, destino y clave. Al reintentar se vuelve a recorrer el historial y solo se reutilizan registros cuya revisión e identificador remoto coinciden. Una interrupción no adelanta la marca de sincronización. Se reintentan las lecturas ante fallos transitorios y se respeta la espera indicada por Telegram.
+
+Si falta una parte o falla la autenticación de una copia del índice, Recuperar copia busca una anterior. Las copias nuevas incluyen el destino, la cuenta y una suma SHA-256. Para incorporar un archivo se comprueba su manifiesto actual. Esta operación no recupera bloques borrados ni comprueba el contenido de todos los archivos. Usa Verificar integridad para revisar esos bloques. Conserva una copia independiente de la clave y de los archivos importantes.

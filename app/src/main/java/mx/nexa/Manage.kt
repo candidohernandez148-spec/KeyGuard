@@ -270,6 +270,7 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     var history by remember {mutableStateOf(false)}
                     TextButton(onClick={history=!history}) {Text(if(history) "Ocultar novedades" else "Historial de novedades")}
                     if(history) {
+                        Text("0.9.2 · Recuperación por destino, avances cifrados y copias alternativas.")
                         Text("0.9.1 · Controles estables durante cargas y descargas.")
                         Text("0.9.0 · Calendario con fotos, archivo, subálbumes, filtros de tamaño y progreso de respaldo por carpeta.")
                         Text("0.8.3 · Nueva galería, accesos rápidos y navegación compacta.")

@@ -39,6 +39,8 @@ class Drive:Application(),coil.ImageLoaderFactory {
     val openQueue=MutableStateFlow(false)
     val linking=MutableStateFlow(false)
     val loginStatus=MutableStateFlow("")
+    val indexResults=MutableStateFlow<Map<Long,String>>(emptyMap())
+    val pendingIndexes=MutableStateFlow<Set<Long>>(emptySet())
     private val accounts by lazy { AccountLink(secrets,td) }
     private var loginJob:Job?=null
     val ready=MutableStateFlow(false)
@@ -65,6 +67,8 @@ class Drive:Application(),coil.ImageLoaderFactory {
                     recoverAccount()
                 } else {
                     loginJob?.cancel()
+                    indexResults.value=emptyMap()
+                    pendingIndexes.value=emptySet()
                     if(it=="Configurar API") {
                         vault.entries.value=emptyList()
                         vault.stars.value=emptySet()
@@ -111,7 +115,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
                     accounts.activate(account,active)
                     accounts.remember(account)
                 } else {
-                    val data=accounts.local(account) ?: withTimeout(45000) { accounts.find(account) }
+                    val data=accounts.local(account) ?: withTimeout(45000) { Reliability.read { accounts.find(account) } }
                     if(data==null) {
                         loginStatus.value="No se encontró una clave vinculada. Si ya tienes archivos, usa tu clave original."
                         return@act
@@ -140,42 +144,83 @@ class Drive:Application(),coil.ImageLoaderFactory {
         check(td.stage.value=="Listo" && td.saved==account && account>0)
         vault.local()
         check(td.stage.value=="Listo" && td.saved==account)
-        ready.value=true
+        // Queue behind work already holding the vault. Do not silently drop recovery at login.
         linking.value=false
+        ready.value=true
         refreshLibrary()
     }
-    fun refreshLibrary()=task("Recuperando biblioteca") {
-        val user=td.saved
+
+    @Synchronized fun refreshLibrary(onlyPending:Boolean=false) {
+        val account=td.saved
         val active=td.owner
-        val channelList=JSONObject(store.read("channels-$user") ?: "{}")
-        val chats=(listOf(active,user)+channelList.keys().asSequence().mapNotNull { it.toLongOrNull() }.filter { it<0 }.toList()).distinct()
-        var errors=0
-        var total=0
+        if(!ready.value || account<=0L || active==0L) return
+        val prior=job
+        job=act {
+            prior?.join()
+            vault.runTask("Recuperando biblioteca") {
+                check(account==td.saved && active==td.owner && ready.value)
+                vault.recoverDestinations(account,active,onlyPending)
+            }
+        }
+    }
+
+    private suspend fun Vault.recoverDestinations(user:Long,active:Long,onlyPending:Boolean) {
+        val names=JSONObject(store.read("channels-$user") ?: "{}")
+        val all=(listOf(active,user)+names.keys().asSequence().mapNotNull {it.toLongOrNull()}.filter {it<0}.toList()).distinct()
+        val chats=if(onlyPending) all.filter {it in pendingIndexes.value} else all
+        if(chats.isEmpty()) return
+        fun guard() { check(td.stage.value=="Listo" && user==td.saved && active==td.owner && ready.value) }
+        fun title(chat:Long)=if(chat==user) "Mensajes guardados" else names.optString(chat,"Canal $chat")
+        val results=if(onlyPending) indexResults.value.toMutableMap() else linkedMapOf<Long,String>()
+        val pending=chats.toMutableSet()
+        for(chat in chats) results[chat]="${title(chat)} · Pendiente"
+        indexResults.value=results.toMap()
+        pendingIndexes.value=pending.toSet()
         try {
             for((i,chat) in chats.withIndex()) {
                 currentCoroutineContext().ensureActive()
-                check(td.stage.value=="Listo" && user==td.saved && active==td.owner)
-                loginStatus.value="Recuperando índices · ${i+1} de ${chats.size}"
-                try {
+                guard()
+                val name=title(chat)
+                loginStatus.value="Índice ${i+1}/${chats.size} · $name"
+                var stop=false
+                var count=0
+                var ok=false
+                val status=try {
                     if(chat==active) {
-                        if(!sync(force=true,auto=true)) errors++
-                        total+=entries.value.size
+                        ok=sync(force=true,auto=true)
+                        count=entries.value.size
                     } else td.route(chat) { route ->
                         val other=Vault(ctx,route,store,database)
                         other.local()
-                        if(!other.sync(force=true,auto=true)) errors++
-                        total+=other.entries.value.size
+                        ok=other.sync(force=true,auto=true)
+                        count=other.entries.value.size
                     }
+                    if(ok) "$count registros" else "Parcial · $count registros. Revisa la clave o la conexión."
                 } catch(e:Exception) {
-                    if(e is CancellationException && e !is TimeoutCancellationException) throw e
-                    errors++
-                    if(e is TelegramFailure && e.code==429) { errors+=chats.size-i-1;break }
+                    when(e) {
+                        is TimeoutCancellationException,is java.io.IOException -> "Conexión interrumpida"
+                        is CancellationException -> throw e
+                        is TelegramFailure -> if(e.code==429) {
+                            stop=true
+                            "Telegram pidió una pausa"
+                        } else "Telegram (${e.code}) · Revisa el acceso"
+                        is SecurityException -> "Comprueba la clave y los permisos"
+                        else -> "No se pudo completar la revisión"
+                    }
                 }
+                currentCoroutineContext().ensureActive()
+                guard()
+                results[chat]="$name · $status"
+                if(ok) pending.remove(chat)
+                indexResults.value=results.toMap()
+                pendingIndexes.value=pending.toSet()
+                if(stop) break
             }
-            report.value="Índices · $total archivos en ${chats.size} destinos"+if(errors>0) " · $errors pendientes" else ""
-            if(errors>0) td.error.value="Recuperación parcial. Revisa la conexión y pulsa Recuperar todos los índices."
+            report.value="Índices revisados · ${chats.size-pending.size} de ${chats.size} destinos"
+            if(pending.isNotEmpty()) td.error.value="Recuperación parcial. En Ajustes puedes reintentar los destinos pendientes."
         } finally { loginStatus.value="" }
     }
+
     fun verifyLink()=task("Verificar recuperación") {
         val id=td.saved
         val destination=td.owner
@@ -239,7 +284,19 @@ class Drive:Application(),coil.ImageLoaderFactory {
             applyLocal(cache)
             accounts.remember(td.saved)
             destinations.value=emptyList()
-            notice.value="Destino listo. Actualiza la vinculación para incluir este cambio en otros dispositivos."
+            notice.value="Recuperando índice del destino…"
+            pendingIndexes.value=pendingIndexes.value+verified.id
+            indexResults.value=indexResults.value+(verified.id to "${verified.name} · Pendiente")
+            // The local index is already visible while the selected channel is checked.
+            val ok=try {sync(force=true,auto=true)}
+                catch(e:Exception) {
+                    notice.value="Destino seleccionado. Reintenta la recuperación en Ajustes."
+                    throw e
+                }
+            notice.value=if(ok) "Destino listo · ${entries.value.size} registros. Actualiza la vinculación si cambiaste de canal."
+                else "Índice parcial. Reintenta en Recuperación con Telegram."
+            pendingIndexes.value=if(ok) pendingIndexes.value-verified.id else pendingIndexes.value+verified.id
+            indexResults.value=indexResults.value+(verified.id to ("${verified.name} · "+if(ok) "${entries.value.size} registros" else "Parcial"))
         } finally { exits.clear() }
     }
     fun refresh()=task("Sincronizar"){ sync() }

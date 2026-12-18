@@ -41,7 +41,7 @@ suspend fun Vault.snapshot() {
                 ids.put(push(buf.copyOf(n),"$SNAP/$uid/${ids.length()}"))
             }
         }
-        val manifest=json("parts" to ids,"uid" to uid,"size" to tmp.length(),"covers" to portableCovers())
+        val manifest=json("account" to td.saved,"chat" to td.owner,"sha" to ctx.hashLocal(Uri.fromFile(tmp)),"parts" to ids,"uid" to uid,"size" to tmp.length(),"covers" to portableCovers())
         val id=push(manifest.toString().toByteArray(),SNAP)
         val secret=requireNotNull(store.read("key")).bytes()
         val copy=Engine.transform(secret,td.read(td.message(id),SNAP),SNAP.toByteArray(),true)
@@ -51,54 +51,119 @@ suspend fun Vault.snapshot() {
             val tag="$SNAP/$uid/$i"
             digest.update(Engine.transform(secret,td.read(td.message(ids.getLong(i)),tag),tag.toByteArray(),true))
         }
-        check(digest.digest().b64()==ctx.hashLocal(Uri.fromFile(tmp)))
+        check(digest.digest().b64()==manifest.getString("sha"))
         store.put(scopeName("snapshot-at"),System.currentTimeMillis().toString())
         store.remove(scopeName("dirty"))
         report.value="Índice guardado en Telegram · ${rows.size} registros"
     } finally { tmp.delete() }
 }
-suspend fun Vault.fromSnapshot() {
-    td.verifyDestination()
+private data class SnapshotIndex(val files:List<Entry>,val covers:JSONObject?,val discarded:Int)
+
+// A snapshot is only a list of candidates, never authority to revive a removed file.
+private suspend fun Vault.validSnapshot(account:Long,chat:Long,secret:ByteArray):SnapshotIndex {
     var cursor=0L
-    val secret=requireNotNull(store.read("key")).bytes()
+    var discarded=0
+    val seen=hashSetOf<Long>()
+    fun guard() { check(td.saved==account && td.owner==chat) { "El destino cambió." } }
+    suspend fun page():JSONArray=Reliability.read {
+        guard()
+        td.call(obj("getChatHistory","chat_id" to chat,"from_message_id" to cursor,
+            "offset" to 0,"limit" to 100,"only_local" to false)).getJSONArray("messages")
+    }
     while(true) {
-        val page=td.call(obj("getChatHistory","chat_id" to td.owner,"from_message_id" to cursor,"offset" to 0,"limit" to 100,"only_local" to false)).getJSONArray("messages")
-        check(page.length()>0) { "No se encontró una copia del índice." }
-        for(n in 0 until page.length()) {
-            val msg=page.getJSONObject(n)
-            if(msg.optJSONObject("content")?.optJSONObject("caption")?.optString("text")!=SNAP) continue
-            val meta=JSONObject(Engine.transform(secret,td.read(msg,SNAP),SNAP.toByteArray(),true).decodeToString())
-            val ids=meta.getJSONArray("parts")
-            require(ids.length() in 1..1024)
+        var rows=page()
+        if(rows.length()==0) { delay(600);rows=page() }
+        check(rows.length()>0) {
+            if(discarded>0) "No se encontró una copia válida para esta cuenta, destino y clave. Se conserva el índice local."
+            else "No hay copias del índice disponibles. Prueba Recuperar todos los índices."
+        }
+        for(n in 0 until rows.length()) {
+            currentCoroutineContext().ensureActive()
+            guard()
+            val msg=rows.getJSONObject(n)
+            if(msg.optJSONObject("content")?.optJSONObject("caption")?.optString("text")!=SNAP ||
+                msg.optLong("chat_id",chat)!=chat || !msg.isNull("sending_state") || !seen.add(msg.getLong("id"))) continue
             val tmp=File.createTempFile("recover-",".nxi",ctx.cacheDir)
             try {
+                val raw=Reliability.read { td.read(msg,SNAP) }
+                val meta=JSONObject(Engine.transform(secret,raw,SNAP.toByteArray(),true).decodeToString())
+                require(meta.optLong("account",account)==account && meta.optLong("chat",chat)==chat)
+                val ids=meta.getJSONArray("parts")
+                val size=meta.getLong("size")
+                require(ids.length() in 1..1024 && size in 1L..ids.length()*4194304L)
+                val digest=MessageDigest.getInstance("SHA-256")
+                var total=0L
                 tmp.outputStream().use { dst->
                     for(i in 0 until ids.length()) {
+                        guard()
+                        progress.value="Leyendo copia · Parte ${i+1} de ${ids.length()}"
                         val tag="$SNAP/${meta.getString("uid")}/$i"
-                        dst.write(Engine.transform(secret,td.read(td.message(ids.getLong(i)),tag),tag.toByteArray(),true))
+                        val bytes=Reliability.read { guard();td.read(td.message(ids.getLong(i)),tag) }
+                        val part=Engine.transform(secret,bytes,tag.toByteArray(),true)
+                        total+=part.size
+                        require(total<=size)
+                        digest.update(part)
+                        dst.write(part)
                     }
                 }
-                check(tmp.length()==meta.getLong("size"))
-                val rows=database.restore(Uri.fromFile(tmp),td.saved,td.owner,secret)
-                val known=entries.value.map { it.id }.toHashSet()
-                val recovered=mutableListOf<Entry>()
-                for(row in rows) if(row.id !in known) {
-                    try {
-                        val raw=td.read(td.message(row.id),"NX1/index")
-                        val verified=Entry(row.id,JSONObject(Engine.transform(secret,raw,"NX1/index".toByteArray(),true).decodeToString()))
-                        if(verified.uid==row.uid) recovered.add(verified)
-                    } catch(_:MessageMissing) { continue }
+                require(total==size && (!meta.has("sha") || digest.digest().b64()==meta.getString("sha")))
+                val files=database.restore(Uri.fromFile(tmp),account,chat,secret)
+                require(files.isNotEmpty() && files.all { it.id>0 } && files.distinctBy { it.id }.size==files.size)
+                return SnapshotIndex(files,meta.optJSONObject("covers"),discarded)
+            } catch(e:Exception) {
+                guard()
+                when(e) {
+                    is CancellationException,is TelegramFailure -> throw e
+                    is SecurityException,is JSONException,is IllegalArgumentException,is MessageMissing,
+                    is java.io.EOFException,is java.io.UTFDataFormatException -> discarded++
+                    else -> throw e
                 }
-                save((entries.value+recovered).sortedByDescending { it.id })
-                restoreCovers(meta.optJSONObject("covers"))
-                report.value="Índice recuperado · ${recovered.size} entradas comprobadas"
-                return
-            } finally {tmp.delete()}
+            } finally { tmp.delete() }
         }
-        val next=page.getJSONObject(page.length()-1).getLong("id")
-        check(next>0 && (cursor==0L || next<cursor)) { "Historial incompleto" }
+        val next=rows.getJSONObject(rows.length()-1).getLong("id")
+        check(next>0 && (cursor==0L || next<cursor)) { "Historial incompleto. Reintenta al recuperar la conexión." }
         cursor=next
     }
+}
+
+suspend fun Vault.fromSnapshot() {
+    val account=td.saved
+    val chat=td.owner
+    val secret=requireNotNull(store.read("key")).bytes()
+    fun guard() { check(account>0 && account==td.saved && chat!=0L && chat==td.owner) }
+    guard()
+    Reliability.read { td.verifyDestination() }
+    val backup=validSnapshot(account,chat,secret)
+    val known=entries.value.map { it.id }.toHashSet()
+    val recovered=mutableListOf<Entry>()
+    var missing=0
+    var invalid=0
+    for((i,row) in backup.files.withIndex()) {
+        if(row.id in known) continue
+        currentCoroutineContext().ensureActive()
+        guard()
+        progress.value="Comprobando mensajes · ${i+1} de ${backup.files.size}"
+        try {
+            val msg=Reliability.read { guard();td.message(row.id) }
+            require(msg.getLong("id")==row.id && msg.optLong("chat_id",chat)==chat && msg.isNull("sending_state"))
+            val raw=Reliability.read { td.read(msg,"NX1/index") }
+            val meta=JSONObject(Engine.transform(secret,raw,"NX1/index".toByteArray(),true).decodeToString())
+            require(meta.getString("uid")==row.uid && meta.getString("sha")==row.hash)
+            if(!meta.has("date")) meta.put("date",msg.optLong("date")*1000L)
+            recovered.add(unpack(row.id,meta))
+        } catch(_:MessageMissing) { missing++ }
+          catch(_:SecurityException) { invalid++ }
+          catch(_:JSONException) { invalid++ }
+          catch(_:IllegalArgumentException) { invalid++ }
+    }
+    currentCoroutineContext().ensureActive()
+    guard()
+    check(secret.contentEquals(store.read("key")?.bytes()))
+    store.put("rebuild-$account-$chat","yes")
+    if(recovered.isNotEmpty()) save((entries.value+recovered).sortedByDescending { it.id })
+    restoreCovers(backup.covers)
+    report.value="Índice · ${recovered.size} incorporadas · $missing ausentes · $invalid sin validar"+
+        if(backup.discarded>0) " · Se usó una copia anterior" else ""
 }
 
 suspend fun Vault.repair(e:Entry,uri:Uri) {

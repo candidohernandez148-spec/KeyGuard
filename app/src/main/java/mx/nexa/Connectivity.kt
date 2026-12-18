@@ -101,7 +101,7 @@ class SyncWorker(ctx:Context,p:WorkerParameters):CoroutineWorker(ctx,p) {
                     val now=System.currentTimeMillis()
                     val last=app.secrets.read(v.scopeName("deep"))?.toLongOrNull() ?: 0L
                     val deep=now-last>21600000L
-                    v.sync(force=deep,auto=true)
+                    check(v.sync(force=deep,auto=true)) { "Sincronización pendiente" }
                     if(deep) app.secrets.put(v.scopeName("deep"),now.toString())
                 }
             }

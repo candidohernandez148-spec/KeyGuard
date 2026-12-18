@@ -29,6 +29,9 @@ public abstract class IndexDb extends RoomDatabase {
 
         @Query("DELETE FROM items WHERE scope=:scope AND number=:number")
         void remove(String scope, long number);
+
+        @Query("DELETE FROM items WHERE scope=:scope")
+        void clearScope(String scope);
     }
     public abstract Records records();
 }

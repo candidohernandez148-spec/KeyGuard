@@ -53,14 +53,14 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         val cached=database.restore(uri,td.saved,td.owner,key)
         val result=(entries.value+cached).distinctBy { it.id }.sortedByDescending { it.id }
         save(result)
-        store.remove("watermark-${td.owner}")
+        store.remove(scopeName("watermark"))
         report.value="Índice recuperado. Sincroniza para comprobar los mensajes."
     }
     fun verifyKey(text:String):Boolean=runCatching {
         java.security.MessageDigest.isEqual(key,text.trim().bytes())
     }.getOrDefault(false)
     private fun thumbFile(uid:String)=File(ctx.noBackupFilesDir,"thumb-"+MessageDigest.getInstance("SHA-256").digest(uid.toByteArray()).b64().replace('/','_'))
-    private fun unpack(id:Long,meta:JSONObject):Entry {
+    internal fun unpack(id:Long,meta:JSONObject):Entry {
         val thumbnail=meta.remove("thumb") as? String
         val e=Entry(id,meta)
         if(!thumbnail.isNullOrEmpty()) runCatching {
@@ -125,15 +125,34 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         paused.first { !it }
     }
     suspend fun sync(force:Boolean=false,auto:Boolean=false):Boolean {
-        td.verifyDestination()
+        val account=td.saved
         val chat=td.owner
-        val watermark=store.read("watermark-$chat")?.toLongOrNull() ?: 0L
-        val full=force || watermark==0L || System.currentTimeMillis()-(store.read("full-$chat")?.toLongOrNull() ?: 0L)>86400000L
-        var high=watermark
+        val secret=key
+        fun guard() {
+            check(account!=0L && chat!=0L && account==td.saved && chat==td.owner && secret.contentEquals(key)) {
+                "La cuenta o el destino cambió durante la recuperación."
+            }
+        }
+        guard()
+        val rebuild="rebuild-$account-$chat"
+        val watermark=store.read(scopeName("watermark"))?.toLongOrNull() ?: 0L
+        val full=force || watermark==0L || entries.value.isEmpty() || store.read(rebuild)=="yes" ||
+            System.currentTimeMillis()-(store.read(scopeName("full"))?.toLongOrNull() ?: 0L)>86400000L
+        if(full) store.put(rebuild,"yes")
+        Reliability.read { td.verifyDestination() }
+        guard()
+        val staged=if(full) database.staged(account,chat,secret) else emptyMap()
+        val fresh=mutableListOf<Entry>()
+        fun flush() {
+            if(fresh.isEmpty()) return
+            guard()
+            database.checkpoint(account,chat,secret,fresh)
+            fresh.clear()
+        }
+        var high=if(full) 0L else watermark
         var stopped=false
         val known=entries.value.associateBy { it.id }
         val recovered=linkedMapOf<Long,Entry>()
-        val secret=key
         val cursorRemoved=store.read(scopeName("exclusion-cursor"))?.toLongOrNull() ?: 0L
         val removed=exclusions()
         var ledgerChanged=false
@@ -142,7 +161,8 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         var skipped=0
         val complete=Reliability.scan<JSONObject>(fetch={ cursor ->
             checkpoint()
-            check(chat==td.owner)
+            guard()
+            flush()
             if(stopped) return@scan emptyList<JSONObject>()
             val rows=td.call(obj("getChatHistory","chat_id" to chat,"from_message_id" to cursor,
                 "offset" to 0,"limit" to 100,"only_local" to false)).getJSONArray("messages")
@@ -154,21 +174,23 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
             page
         },id={it.getLong("id")}) visit@{ msg ->
             val id=msg.getLong("id")
-            val c=msg.optJSONObject("content") ?: return@visit
+            check(msg.optLong("chat_id",chat)==chat)
+            val c=msg.optJSONObject("content") ?: run { skipped++;return@visit }
             if(!foundSnapshot && full && c.optJSONObject("caption")?.optString("text")=="NX1/backup2") {
                 foundSnapshot=true
                 try {
                     val tag="NX1/backup2"
-                    val bytes=td.read(msg,tag)
+                    val bytes=Reliability.read { td.read(msg,tag) }
                     covers=JSONObject(Engine.transform(secret,bytes,tag.toByteArray(),true).decodeToString()).optJSONObject("covers")
                 } catch(cancel:CancellationException) {throw cancel}
+                  catch(e:TelegramFailure) {if(e.code==429) throw e;foundSnapshot=false}
                   catch(_:Exception) {foundSnapshot=false}
                 return@visit
             }
             if(c.optJSONObject("caption")?.optString("text")==REMOVED && msg.isNull("sending_state")) {
                 if(id>cursorRemoved) {
                     try {
-                        val bytes=td.read(msg,REMOVED)
+                        val bytes=Reliability.read { td.read(msg,REMOVED) }
                         val row=JSONObject(Engine.transform(secret,bytes,REMOVED.toByteArray(),true).decodeToString())
                         if(row.getLong("chat")==chat && row.getLong("account")==td.saved) {
                             val size=row.getLong("size").toString()
@@ -179,38 +201,57 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
                             ledgerChanged=true
                         }
                     } catch(e:CancellationException){throw e}
+                      catch(e:TelegramFailure){if(e.code==429) throw e;skipped++}
                       catch(_:Exception){skipped++}
                 }
                 return@visit
             }
             if(c.optString("@type")!="messageDocument" || c.optJSONObject("caption")?.optString("text")!=INDEX ||
                 !msg.isNull("sending_state")) return@visit
-            val local=known[id]
+            val local=staged[id] ?: known[id]
             val version=msg.optLong("edit_date")
             val fileKey=c.optJSONObject("document")?.optJSONObject("document")?.optJSONObject("remote")?.optString("unique_id").orEmpty()
             if(local!=null && local.meta.optLong("_edit",-1)==version && fileKey.isNotEmpty() &&
                 local.meta.optString("_remote")==fileKey) { recovered[id]=local; return@visit }
             checkpoint()
             try {
-                val raw=td.read(msg,INDEX)
+                val raw=Reliability.read { td.read(msg,INDEX) }
                 val plain=Engine.transform(secret,raw,INDEX.toByteArray(),true)
                 val meta=JSONObject(plain.decodeToString()).put("_edit",version).put("_remote",fileKey)
                 if(!meta.has("date")) meta.put("date",msg.optLong("date")*1000L)
-                recovered[id]=unpack(id,meta)
+                val entry=unpack(id,meta)
+                recovered[id]=entry
+                if(full) {
+                    fresh.add(entry)
+                    if(fresh.size>=32) flush()
+                }
                 progress.value="Recuperados · ${recovered.size}"
             } catch(_:SecurityException) { skipped++ }
               catch(_:JSONException) { skipped++ }
               catch(_:IllegalArgumentException) { skipped++ }
               catch(_:MessageMissing) { skipped++ }
         }
-        val merged=Reliability.merge(known,recovered,full && complete && skipped==0) { id ->
-            try { td.message(id); false } catch(_:MessageMissing) { true }
+        flush()
+        guard()
+        if(full && foundSnapshot && recovered.isEmpty() && known.isEmpty()) {
+            // An accessible backup with no visible manifests can mean a truncated history.
+            // Revalidate each candidate directly and leave the scan pending if it fills a gap.
+            fromSnapshot()
+            if(entries.value.isNotEmpty()) {
+                td.error.value="Se recuperaron referencias desde una copia. Reintenta para confirmar el historial."
+                return false
+            }
         }
-        check(chat==td.owner)
+        val merged=Reliability.merge(known,recovered,full && complete && skipped==0) { id ->
+            try { Reliability.read { td.message(id) }; false } catch(_:MessageMissing) { true }
+        }
+        currentCoroutineContext().ensureActive()
+        guard()
         val unresolved=full && known.keys.any { it !in recovered && it in merged }
-        val ok=skipped==0 && !unresolved && (complete || (known.isEmpty() && recovered.isEmpty()))
+        val emptyDestination=high==0L && known.isEmpty() && recovered.isEmpty() && staged.isEmpty() && watermark==0L
+        val ok=skipped==0 && !unresolved && (complete || emptyDestination)
         if(skipped>0) td.error.value="$skipped índices sin abrir. Verifica la clave. Se conservó el índice anterior."
-        else if(full && known.keys.any { it !in recovered && it in merged })
+        else if(!ok)
             td.error.value="Historial incompleto. Se conservaron los archivos locales sin confirmar."
         if(ledgerChanged) store.put(exclusionsKey,removed.toString())
         for(item in recovered.values) {
@@ -220,15 +261,17 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         }
         save(merged.values.toList())
         restoreCovers(covers)
-        if(complete && skipped==0) {
+        if(!ok) store.put(rebuild,"yes")
+        if(ok && full) database.finishScan(account,chat,secret)
+        if(ok && (complete || full)) {
             val now=System.currentTimeMillis()
             if(full || stopped) {
-                store.put("watermark-$chat",high.toString())
+                store.put(scopeName("watermark"),high.toString())
                 store.put(scopeName("exclusion-cursor"),high.toString())
             }
             if(full) {
-                store.put("full-$chat",now.toString())
-                store.remove("rebuild-${td.saved}-$chat")
+                store.put(scopeName("full"),now.toString())
+                store.remove(rebuild)
             }
             if(!full || auto) return ok
             for(item in recovered.values.filter { GalleryRules.expired(it.trashed,now,it.trashDays) }) {

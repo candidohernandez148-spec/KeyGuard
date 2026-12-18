@@ -44,6 +44,23 @@ class EncryptedIndex(private val context:Context,private val store:Secure) {
         return result
     }
 
+    // Staged rows never appear in the live index. Reuse only after matching the current Telegram revision.
+    private fun stage(account:Long,chat:Long,key:ByteArray)="scan/"+scope(account,chat,key)
+    fun staged(account:Long,chat:Long,key:ByteArray):Map<Long,Entry> =
+        dao.load(stage(account,chat,key)).mapNotNull { row ->
+            try { decode(row,key) }
+            catch(_:SecurityException) { null }
+            catch(_:IllegalArgumentException) { null }
+            catch(_:org.json.JSONException) { null }
+        }.associateBy { it.id }
+
+    fun checkpoint(account:Long,chat:Long,key:ByteArray,rows:Collection<Entry>) {
+        if(rows.isEmpty()) return
+        val s=stage(account,chat,key)
+        db.runInTransaction(Runnable { for(e in rows) dao.write(encode(s,e,key)) })
+    }
+    fun finishScan(account:Long,chat:Long,key:ByteArray)=dao.clearScope(stage(account,chat,key))
+
     fun persist(account:Long,chat:Long,key:ByteArray,old:List<Entry>,next:List<Entry>) {
         val s=scope(account,chat,key)
         val before=old.associateBy { it.id }
@@ -87,7 +104,7 @@ class EncryptedIndex(private val context:Context,private val store:Secure) {
                 val bytes=ByteArray(size).also { input.readFully(it) }
                 return Engine.transform(key,bytes,"$tag/$count/$n".toByteArray(),true).decodeToString()
             }
-            check(frame(-1)=="OK")
+            require(frame(-1)=="OK")
             List(count) { i ->
                 val item=JSONObject(frame(i))
                 Entry(item.getLong("id"),item.getJSONObject("entry"))

@@ -29,6 +29,9 @@ class TransferIntegrationTest {
         val files=java.util.concurrent.ConcurrentHashMap<Long,JSONObject>()
         val counter=AtomicInteger(1000)
         var fail=-1L
+        var interruptHistory=false
+        var hideHistory=false
+        var historyFailures=0
         val reads=java.util.concurrent.ConcurrentHashMap<Long,Int>()
         val gateway=object:Telegram(isolated,secrets,app.scope) {
             override suspend fun call(q:JSONObject):JSONObject {
@@ -50,7 +53,13 @@ class TransferIntegrationTest {
                     }
                     "getChat" -> json("id" to q.getLong("chat_id"),"message_auto_delete_time" to 0)
                     "searchChatMessages" -> json("messages" to org.json.JSONArray(files.values.map { it.put("chat_id",saved).put("sender_id",obj("messageSenderUser","user_id" to saved)) }))
-                    "getChatHistory" -> json("messages" to org.json.JSONArray(files.toSortedMap(reverseOrder()).filterKeys { q.optLong("from_message_id")==0L || it<q.optLong("from_message_id") }.values.toList()))
+                    "getChatHistory" -> {
+                        val cursor=q.getLong("from_message_id")
+                        if(interruptHistory && cursor!=0L) throw TelegramFailure(429,"pause")
+                        if(historyFailures>0) {historyFailures--;throw IOException("network")}
+                        val page=files.toSortedMap(reverseOrder()).filterKeys {cursor==0L || it<cursor}.values.toList()
+                        json("messages" to org.json.JSONArray(if(hideHistory) emptyList() else page))
+                    }
                     "getMessage" -> files[q.getLong("message_id")] ?: throw MessageMissing()
                     "downloadFile" -> {
                         val id=q.getLong("file_id")
@@ -151,10 +160,40 @@ class TransferIntegrationTest {
                 Assert.assertTrue(vault.sync(force=true,auto=true))
                 Assert.assertEquals(item.uid,vault.entries.value.single().uid)
                 Assert.assertTrue(item.uid in vault.stars.value)
+                // Interrupted scans keep their verified rows separate and reuse unchanged revisions.
+                val remote=files.getValue(item.id).getJSONObject("content").getJSONObject("document").getJSONObject("document")
+                remote.put("remote",json("unique_id" to "revision-1"))
+                val prior=vault.entries.value.single()
+                interruptHistory=true
+                val interrupted=runCatching {vault.sync(force=true,auto=true)}
+                Assert.assertTrue(interrupted.exceptionOrNull() is TelegramFailure)
+                Assert.assertSame(prior,vault.entries.value.single())
+                Assert.assertEquals(1,vault.database.staged(id,id,originalKey.bytes()).size)
+                Assert.assertTrue(vault.database.staged(id,-123,originalKey.bytes()).isEmpty())
+                val beforeResume=reads.getValue(item.id)
+                interruptHistory=false
+                historyFailures=1
+                Assert.assertTrue(vault.sync(auto=true))
+                Assert.assertEquals(beforeResume,reads.getValue(item.id))
+                Assert.assertTrue(vault.database.staged(id,id,originalKey.bytes()).isEmpty())
+                hideHistory=true
+                Assert.assertFalse(vault.sync(force=true,auto=true))
+                Assert.assertEquals(item.uid,vault.entries.value.single().uid)
+                Assert.assertEquals("yes",secrets.read("rebuild-$id-$id"))
+                hideHistory=false
+                remote.getJSONObject("remote").put("unique_id","revision-2")
+                Assert.assertTrue(vault.sync(auto=true))
+                Assert.assertEquals(beforeResume+1,reads.getValue(item.id))
+                Assert.assertNull(secrets.read("rebuild-$id-$id"))
                 vault.snapshot()
+                vault.snapshot()
+                // Remove the newest part but keep its manifest.
+                val newest=files.keys.maxOrNull()!!
+                files.remove(newest-1)
                 val saved=files.keys.filter { it>item.id }
                 vault.save(emptyList())
                 vault.fromSnapshot()
+                Assert.assertTrue(vault.report.value.contains("copia anterior"))
                 Assert.assertEquals(item.uid,vault.entries.value.single().uid)
                 Assert.assertTrue(item.uid in vault.stars.value)
                 saved.forEach { files.remove(it) }
