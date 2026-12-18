@@ -26,6 +26,7 @@ class GalleryTest {
             bitmap.recycle()
         }
         val index=mutableIntStateOf(0)
+        val slides=mutableStateOf(false)
         fun loaded() {
             screen.waitUntil(15000) { screen.onAllNodesWithTag("photo-ready").fetchSemanticsNodes().size==1 }
             screen.onNodeWithTag("photo-ready").assertIsDisplayed()
@@ -36,9 +37,17 @@ class GalleryTest {
             screen.setContent {
                 val f=photo(index.intValue)
                 val tile=Tile(LocalMedia(android.net.Uri.fromFile(f),f.name,"image/png","Test",0L,f.length(),0L,"test"),null)
-                MaterialTheme { Viewer(app,tile,null,{index.intValue=1},false,{},null,{}) }
+                MaterialTheme { Viewer(app,tile,null,{index.intValue=1},slides.value,{slides.value=!slides.value},null,{}) }
             }
             loaded()
+            screen.onNodeWithContentDescription("Presentación").assertDoesNotExist()
+            screen.onNodeWithText("Presentación").assertDoesNotExist()
+            screen.onNodeWithContentDescription("Más opciones").performClick()
+            screen.onNodeWithText("Presentación").assertIsDisplayed().performClick()
+            screen.onNodeWithText("Detener").assertIsDisplayed()
+            screen.onNodeWithContentDescription("Más opciones").performClick()
+            screen.onNodeWithText("Detener presentación").performClick()
+            screen.onNodeWithText("Detener").assertDoesNotExist()
             screen.onNodeWithContentDescription("Detalles").performClick()
             loaded()
             screen.onNodeWithContentDescription("Detalles").performClick()
@@ -51,6 +60,30 @@ class GalleryTest {
             loaded()
             screen.onNodeWithContentDescription("image-1.png").assertIsDisplayed()
         } finally { dir.deleteRecursively() }
+    }
+    @Test fun settingsGroupsAndNavigation() {
+        screen.setContent {
+            val scroll=androidx.compose.foundation.rememberScrollState()
+            var selected by remember { mutableStateOf<Preference?>(null) }
+            MaterialTheme {
+                Column(Modifier.fillMaxSize()) {
+                    val page=selected
+                    if(page==null) {
+                        PhotoHeader(2,"Ajustes",0,false,{},{})
+                        Box(Modifier.padding(horizontal=16.dp)) {
+                            SettingsHome("Mensajes guardados","3 carpetas · Cada 6 h",0,scroll) {selected=it}
+                        }
+                    } else PreferenceHeader(page) {selected=null}
+                }
+            }
+        }
+        screen.onNodeWithText("Respaldo automático").assertIsDisplayed()
+        snapshot("settings")
+        screen.onNodeWithText("Recuperación").performScrollTo().performClick()
+        screen.onNodeWithContentDescription("Volver a ajustes").performClick()
+        screen.onNodeWithText("Actualizaciones").performScrollTo().assertIsDisplayed().performClick()
+        screen.onNodeWithContentDescription("Volver a ajustes").performClick()
+        screen.onNodeWithText("Seguridad").assertExists()
     }
     @Test fun accessAndEncryptedIndex() {
         val app=screen.activity.application as Drive

@@ -191,3 +191,11 @@ Si falta una parte o falla la autenticación de una copia del índice, Recuperar
 - Copiar a Telegram conserva el formato completo. Copia incremental y el respaldo diario opcional crean una versión con referencias directas a bloques verificados y solo suben los nuevos o modificados. La primera copia incremental crea su propia base. Las partes compartidas se deben conservar. El historial por fecha permite incorporar las referencias que falten de una versión concreta. Siempre prevalecen los manifiestos actuales de Telegram y la papelera. No se deshacen cambios de nombre ni se recuperan mensajes borrados.
 - En Colecciones → Recuerdos se muestran portadas por año para esta fecha. La galería incluye transiciones, precarga local limitada, miniaturas de mayor resolución para nuevos respaldos y datos de cámara cuando están disponibles. En Ajustes se puede activar el inicio de video silenciado. La vista usa el ajuste de frecuencia disponible del dispositivo.
 - Las pruebas sintéticas verifican paginación, búsqueda y agrupación de 10 000 y 50 000 registros. No miden la velocidad de una biblioteca real. El visor sigue validando los archivos remotos con Telegram. No hay una modalidad de acceso sin conexión.
+
+## 1.0.1 · Navegación
+
+En el visor de fotos abre los tres puntos y elige Presentación para recorrer las fotos siguientes. La presentación omite los videos. Para detenerla toca Detener o usa el mismo menú. El símbolo de reproducción de las miniaturas identifica videos.
+
+Ajustes agrupa las opciones en Biblioteca, Protección y Aplicación. La clave y la revisión de destinos se encuentran en Recuperación. Las copias del índice y el historial por fecha se encuentran en Índices y versiones.
+
+En Nube, abre el menú superior para cambiar de carpeta, consultar el almacenamiento o descargar la biblioteca. Toca el nombre o los tres puntos de un archivo para descargarlo, compartirlo, editar sus datos o moverlo a la papelera de Telegram.

@@ -156,16 +156,16 @@ fun Player(uri:Uri,mark:String) {
 }
 
 @Composable
-internal fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,slides:Boolean,toggleSlides:()->Unit,removeCloud:(()->Unit)?,close:()->Unit) {
+internal fun Viewer(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,slides:Boolean,toggleSlides:()->Unit,removeCloud:(()->Unit)?,close:()->Unit,canPresent:Boolean=next!=null) {
     Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.SecureOn)) {
         key(tile.key) {
-            PhotoContent(app,tile,previous,next,slides,toggleSlides,removeCloud,close)
+            PhotoContent(app,tile,previous,next,slides,toggleSlides,removeCloud,close,canPresent)
         }
     }
 }
 
 @Composable
-private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,slides:Boolean,toggleSlides:()->Unit,removeCloud:(()->Unit)?,close:()->Unit) {
+private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit)?,slides:Boolean,toggleSlides:()->Unit,removeCloud:(()->Unit)?,close:()->Unit,canPresent:Boolean) {
     val context=LocalContext.current
     val locked=app.vault.uiBusy()
     val goNext by rememberUpdatedState(next)
@@ -205,8 +205,9 @@ private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit
     }
     var editingPhoto by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
-    LaunchedEffect(slides,ready,info,editingPhoto) {
-        if(slides && !info && !editingPhoto && ready) {
+    var options by remember { mutableStateOf(false) }
+    LaunchedEffect(slides,ready,info,editingPhoto,options) {
+        if(slides && !info && !editingPhoto && !options && ready) {
             delay(4500)
             goNext?.invoke() ?: toggleSlides()
         }
@@ -234,7 +235,32 @@ private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit
                     Symbol(Mark.Heart,"Favorito",tint=if(e.uid in favorites) Color(0xFFFFACC2) else Color.White,heavy=e.uid in favorites)
                 }
             }
-            IconButton(onClick={info=!info}) { Symbol(Mark.Info,"Detalles",tint=Color.White) }
+            if((!tile.video && (canPresent || slides)) || removeCloud!=null) Box {
+                IconButton(onClick={options=true}) { Symbol(Mark.More,"Más opciones",tint=Color.White) }
+                DropdownMenu(expanded=options,onDismissRequest={options=false}) {
+                    if(tile.cloud?.privateItem!=true && (tile.cloud?.trashed ?: 0L)==0L) {
+                        DropdownMenuItem(text={Text("Compartir")},enabled=tile.local!=null || !locked,onClick={
+                            options=false
+                            if(slides) toggleSlides()
+                            if(tile.local!=null) {
+                                val send=Intent(Intent.ACTION_SEND).setType(tile.local.mime)
+                                    .putExtra(Intent.EXTRA_STREAM,tile.local.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                runCatching {context.startActivity(Intent.createChooser(send,"Compartir"))}
+                                    .onFailure {app.td.error.value="No se pudo compartir el archivo."}
+                            } else tile.cloud?.let {app.shareCopy(it);close()}
+                        })
+                    }
+                    if(!tile.video && (canPresent || slides)) DropdownMenuItem(
+                        text={Text(if(slides) "Detener presentación" else "Presentación")},
+                        leadingIcon={Symbol(Mark.Albums)},enabled=ready || slides,
+                        onClick={options=false;info=false;toggleSlides()})
+                    if(removeCloud!=null) {
+                        if(!tile.video || tile.cloud?.privateItem!=true) HorizontalDivider()
+                        DropdownMenuItem(text={Text(CloudRemoval.action,color=if(locked) LocalContentColor.current else MaterialTheme.colorScheme.error)},
+                            leadingIcon={Symbol(Mark.Bin)},enabled=!locked,onClick={options=false;removeCloud()})
+                    }
+                }
+            }
         }
         Box(Modifier.fillMaxWidth().weight(1f).graphicsLayer {scaleX=scale.value;scaleY=scale.value},
             contentAlignment=Alignment.Center) {
@@ -326,11 +352,8 @@ private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit
                     context.openMovie(app,tile.local?.uri,tile.cloud,tile.local?.stamp ?: requireNotNull(tile.cloud).uid)
                     close()
                 }) { Symbol(Mark.Expand,"Pantalla completa",tint=Color.White) }
-            } else if(!tile.video && (next!=null || slides)) {
-                IconButton(onClick=toggleSlides) {
-                    Symbol(if(slides) Mark.Pause else Mark.Play,if(slides) "Pausar" else "Presentación",tint=Color.White)
-                }
             }
+            if(slides && !tile.video) TextButton(onClick=toggleSlides) { Text("Detener",color=Color.White) }
             if(tile.cloud==null && tile.local!=null) {
                 IconButton(onClick={
                     val owner=app.td.owner
@@ -339,7 +362,7 @@ private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit
                 }) { Symbol(Mark.Cloud,"Respaldar",tint=Color.White) }
             }
             if(ready && tile.cloud?.privateItem!=true) IconButton(onClick={editingPhoto=true}) {Symbol(Mark.Edit,"Editar",tint=Color.White)}
-            if(removeCloud!=null) IconButton(enabled=!locked,onClick=removeCloud) { Symbol(Mark.Bin,CloudRemoval.action,tint=if(locked) Color.Gray else Color(0xffffb4a9)) }
+            IconButton(onClick={info=!info}) { Symbol(Mark.Info,"Detalles",tint=if(info) Color(0xffa8c7fa) else Color.White) }
             IconButton(enabled=next!=null,onClick={goNext?.invoke()},modifier=Modifier.graphicsLayer(rotationZ=180f)) {
                 Symbol(Mark.Back,"Siguiente",tint=if(next!=null) Color.White else Color.Gray)
             }
@@ -713,7 +736,7 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             val albums=remember(tiles){tiles.groupBy { it.album.substringBefore('/').ifEmpty { it.album } }.toList()}
             LazyVerticalGrid(GridCells.Adaptive(132.dp),modifier=Modifier.testTag(if(albums.isEmpty()) "album-empty" else "album-grid"),state=state,contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
                 horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                val actions=listOf("Recuerdos" to Mark.Clock,"Videos" to Mark.Video,"Favoritos" to Mark.Heart,"Papelera" to Mark.Bin,"Privada" to Mark.Lock,"Duplicados" to Mark.Copies,"Calendario" to Mark.Calendar,"Archivo" to Mark.Folder,"Capturas" to Mark.Phone)
+                val actions=listOf("Recuerdos" to Mark.Clock,"Videos" to Mark.Video,"Favoritos" to Mark.Heart,"Papelera" to Mark.Bin,"Privada" to Mark.Lock,"Duplicados" to Mark.Copies,"Calendario" to Mark.Calendar,"Archivo" to Mark.Folder,"Capturas" to Mark.Phone,"Sin copia" to Mark.Cloud)
                 items(actions.size) { i->
                     val (title,mark)=actions[i]
                     Surface(onClick={
@@ -895,15 +918,17 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                 .diskCachePolicy(CachePolicy.DISABLED).build())
         }
         Viewer(app,tile,
-            if(pos>0) ({ viewer=tiles[pos-1] }) else null,
+            if(pos>0) ({ slides=false;viewer=tiles[pos-1] }) else null,
             if(pos>=0 && following!=null) ({ viewer=following }) else null,
             slides,{slides=!slides},
             if(!bin && section!="Privada" && tile.cloud!=null && pos>=0) ({
                 slides=false;viewer=null
                 chosen=setOf(tile.key)
                 action=CloudRemoval.action
-            }) else null
-        ) { slides=false;viewer=null }
+            }) else null,
+            close={ slides=false;viewer=null },
+            canPresent=remember(tiles,pos) {pos>=0 && (pos+1 until tiles.size).any { !tiles[it].video }}
+        )
     }
     var confirmation by remember(action) { mutableStateOf("") }
     if(action.isNotEmpty()) {

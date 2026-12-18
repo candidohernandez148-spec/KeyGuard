@@ -134,9 +134,10 @@ jobs:
             adb install --no-streaming smoke/androidTest/debug/app-debug-androidTest.apk
             timeout 180s adb shell am instrument -w -r mx.nexa.drive.android.uitest.test/androidx.test.runner.AndroidJUnitRunner | tee results.txt
             adb logcat -d -t 3000 -s TestRunner:I NexaTest:I AndroidRuntime:E | tail -100
-            grep -F 'OK (6 tests)' results.txt
+            grep -F 'OK (7 tests)' results.txt
             adb exec-out run-as mx.nexa.drive.android.uitest cat files/gallery.png > gallery.png
             adb exec-out run-as mx.nexa.drive.android.uitest cat files/albums.png > albums.png
+            adb exec-out run-as mx.nexa.drive.android.uitest cat files/settings.png > settings.png
       - uses: actions/upload-artifact@v4
         with:
           name: UI-emulador
@@ -144,6 +145,7 @@ jobs:
           path: |
             gallery.png
             albums.png
+            settings.png
   distribution:
     needs: install
     if: github.ref == 'refs/heads/main' && (vars.NEXA_DISTRIBUTION == 'enabled' || vars.NEXA_DISTRIBUTION == '') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

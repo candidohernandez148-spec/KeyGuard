@@ -193,12 +193,24 @@ class Main:FragmentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable private fun Browser(pin:Boolean) {
         val vault=app.vault
-        var panel by remember { mutableStateOf(false) }
+        var panel by remember { mutableStateOf<Preference?>(null) }
+        var setting by remember { mutableStateOf<Preference?>(null) }
+        val settingsScroll=rememberScrollState()
         var document by remember { mutableStateOf<Entry?>(null) }
         document?.let { DocumentView(app,it){document=null} }
         var pdf by remember { mutableStateOf<Entry?>(null) }
-        LaunchedEffect(updates) { if(updates) {panel=true;updates=false} }
-        if(panel) ControlPanel(app){panel=false}
+        LaunchedEffect(updates) { if(updates) {panel=Preference.Updates;updates=false} }
+        panel?.let { page->
+            ControlPanel(app,page,{panel=null}) {
+                        OutlinedButton(onClick={
+                            verify {
+                                unlocked=true
+                                app.pin.value=!pin
+                                app.secrets.put("bio",if(pin) "no" else "yes")
+                            }
+                        }){Text(if(pin) "Desactivar bloqueo" else "Activar bloqueo con huella o clave del teléfono")}
+            }
+        }
         pdf?.let { PdfView(app,it){pdf=null} }
         if(incoming.isNotEmpty()) AlertDialog(onDismissRequest={incoming=emptyList()},
             title={Text("Compartir con NexaDrive")},text={Text("¿Cifrar y subir ${incoming.size} archivos a ${app.td.location.value}?")},
@@ -268,7 +280,7 @@ class Main:FragmentActivity() {
         val busy=vault.uiBusy()
         var tab by remember { mutableIntStateOf(3) }
         LaunchedEffect(shortcut) { if(shortcut in listOf(0,1,4,5)) {tab=shortcut;shortcut=-1} }
-        val discovery=rememberDiscovery(tab==4 || tab==2 || chooseAlbums)
+        val discovery=rememberDiscovery(tab==4 || (tab==2 && setting==Preference.Backup) || chooseAlbums)
         if(chooseAlbums) FolderDialog(app,discovery,wifi,busy,{chooseAlbums=false}) { ids,wireless ->
             app.camera(ids.isNotEmpty(),wireless,ids)
             wifi=wireless
@@ -292,7 +304,8 @@ class Main:FragmentActivity() {
             dismissButton={TextButton(onClick={confirmLink=false}){Text("Cancelar")}})
         var logout by remember { mutableStateOf(false) }
         var show by remember { mutableStateOf(false) }
-        BackHandler(tab!=3){tab=3;show=false;invite=""}
+        fun settingsBack() { setting=null;show=false;invite="" }
+        BackHandler(tab!=3){if(tab!=2 || setting==null) tab=3;settingsBack()}
         val sizes=remember(entries){ entries.groupingBy { it.hash }.eachCount() }
         val picker=rememberLauncherForActivityResult(OpenMultipleDocuments()){ uris ->
             uris.forEach { uri ->
@@ -372,10 +385,11 @@ class Main:FragmentActivity() {
             dismissButton={TextButton(onClick={confirmRestore=false;restoreSet=emptyList()}){Text("Cancelar")}})
         var sort by remember { mutableIntStateOf(0) }
         val tabs=remember { listOf("Nube","Transferencias","Ajustes","Fotos","Colecciones","Buscar") }
-        val switchTab:(Int)->Unit={ tab=it;show=false;invite="" }
+        val switchTab:(Int)->Unit={ tab=it;settingsBack() }
         val timelineState=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         Column(Modifier.fillMaxSize()) {
-            TransferHeader(app,tab,tabs[tab],uploads.size,busy,switchTab)
+            if(tab==2 && setting!=null) PreferenceHeader(requireNotNull(setting),::settingsBack)
+            else TransferHeader(app,tab,tabs[tab],uploads.size,busy,switchTab)
             if(tab==4) DiscoveryButton(discovery){chooseAlbums=true}
             val gallery=tab in 3..5
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal=if(gallery) 0.dp else 16.dp),
@@ -389,6 +403,9 @@ class Main:FragmentActivity() {
                         }
                     }
                     0 -> {
+                        var cloudMenu by remember {mutableStateOf(false)}
+                        var chooseFolder by remember {mutableStateOf(false)}
+                        val pendingRestore=remember(busy,location,tab,app.td.owner) { app.secrets.read(vault.resumeKey())!=null }
                         val totalSize=remember(entries) { entries.sumOf { it.size } }
                         Surface(shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.surfaceContainer) {
                             Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -397,36 +414,51 @@ class Main:FragmentActivity() {
                                     Text(Formatter.formatFileSize(this@Main,totalSize),fontSize=27.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.7).sp)
                                     Text(if(entries.size==1) "1 archivo" else "${entries.size} archivos",style=MaterialTheme.typography.bodySmall)
                                 }
-                                Button(enabled=!bin,onClick={picker.launch(arrayOf("*/*"))},contentPadding=PaddingValues(horizontal=16.dp)) {
+                                if(!bin) Button(onClick={picker.launch(arrayOf("*/*"))},contentPadding=PaddingValues(horizontal=16.dp)) {
                                     Symbol(Mark.Plus,sizeDp=18)
                                     Spacer(Modifier.width(6.dp))
                                     Text("Subir")
                                 }
+                                Box {
+                                    IconButton(onClick={cloudMenu=true}) { Symbol(Mark.More,"Opciones de Nube") }
+                                    DropdownMenu(cloudMenu,{cloudMenu=false}) {
+                                        DropdownMenuItem(text={Text("Almacenamiento")},leadingIcon={Symbol(Mark.Folder)},onClick={cloudMenu=false;panel=Preference.Storage})
+                                        DropdownMenuItem(text={Text("Respaldo automático")},leadingIcon={Symbol(Mark.Sync)},onClick={cloudMenu=false;tab=2;setting=Preference.Backup})
+                                        if(!bin) DropdownMenuItem(text={Text("Carpeta de destino")},leadingIcon={Symbol(Mark.Albums)},onClick={cloudMenu=false;chooseFolder=true})
+                                        if(!bin && !pendingRestore && entries.isNotEmpty()) DropdownMenuItem(enabled=!busy,
+                                            text={Text("Descargar biblioteca")},leadingIcon={Symbol(Mark.Download)},onClick={
+                                                cloudMenu=false;restoreSet=entries;restoreOwner=app.td.owner;confirmRestore=true
+                                            })
+                                        if(bin) DropdownMenuItem(enabled=!busy && entries.isNotEmpty(),
+                                            text={Text("Vaciar papelera",color=MaterialTheme.colorScheme.error)},onClick={
+                                                cloudMenu=false;emptyCode="";emptyBin=entries.toList()
+                                            })
+                                    }
+                                }
                             }
                         }
-                        Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            TextButton(onClick={panel=true}) {Text("Almacenamiento")}
-                            TextButton(onClick={tab=1}) {Text("Transferencias")}
-                            TextButton(onClick={tab=2}) {Text("Respaldo")}
+                        if(chooseFolder) {
+                            var draft by remember {mutableStateOf(folder)}
+                            AlertDialog(onDismissRequest={chooseFolder=false},title={Text("Carpeta de destino")},text={
+                                OutlinedTextField(draft,{draft=it.take(100)},singleLine=true,
+                                    label={Text("Carpeta o álbum")},supportingText={Text("Déjala vacía para ver todos los archivos.")})
+                            },confirmButton={TextButton(onClick={folder=draft.trim();chooseFolder=false}){Text("Aplicar")}},
+                                dismissButton={TextButton(onClick={chooseFolder=false}){Text("Cancelar")}})
                         }
-                        val pendingRestore=remember(busy,location,tab,app.td.owner) { app.secrets.read(vault.resumeKey())!=null }
-                        if(pendingRestore) Row {
+                        if(pendingRestore) Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(enabled=!busy,onClick={app.task("Reanudar biblioteca"){resumeCopies()};tab=1}) {Text("Reanudar descarga")}
                             TextButton(enabled=!busy,onClick={ app.task("Cerrar lote"){forgetRestore();report.value="Se conservaron las copias descargadas."};tab=1 }){Text("Cerrar lote")}
                         }
-                        else if(!bin && entries.isNotEmpty()) TextButton(enabled=!busy,onClick={
-                            restoreSet=entries;restoreOwner=app.td.owner;confirmRestore=true
-                        }) {Text("Descargar biblioteca")}
-                        Field("Buscar archivos",search){search=it}
-                        if(bin) TextButton(enabled=!busy && entries.isNotEmpty(),onClick={emptyCode="";emptyBin=entries.toList()}) {
-                            Text("Vaciar toda la papelera · ${entries.size}",color=MaterialTheme.colorScheme.error)
-                        } else Field("Carpeta de destino · vacía para ver todo",folder){folder=it}
+                        OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),singleLine=true,
+                            shape=RoundedCornerShape(16.dp),leadingIcon={Symbol(Mark.Search)},
+                            placeholder={Text(if(folder.isEmpty()) "Buscar archivos" else "Buscar en $folder",maxLines=1,overflow=TextOverflow.Ellipsis)},
+                            trailingIcon={if(search.isNotBlank()) IconButton(onClick={search=""}){Symbol(Mark.Close,"Limpiar")}})
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             AssistChip(onClick={sort=(sort+1)%3},label={Text(listOf("Recientes","Nombre","Tamaño")[sort])})
                             FilterChip(!bin && folder.isEmpty() && !favorites,{folder="";favorites=false;bin=false},{Text("Todo")})
                             FilterChip(bin,{bin=!bin;folder="";search="";favorites=false},{Text("Papelera")})
                             FilterChip(favorites,{favorites=!favorites},{Text("★ Favoritos")})
-                            entries.map{it.folder}.distinct().filter{it.isNotBlank()}.forEach { f ->
+                            remember(entries,folder) { (listOf(folder)+entries.map{it.folder}).distinct().filter {it.isNotBlank()} }.forEach { f ->
                                 FilterChip(folder==f,{folder=f},{Text(f)})
                             }
                         }
@@ -443,18 +475,29 @@ class Main:FragmentActivity() {
                             if(visible.isEmpty()) item { Text("Sin archivos aquí. Sube documentos o sincroniza tu bóveda.",Modifier.padding(vertical=18.dp)) }
                             items(visible,key={it.id}) { e ->
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f).clickable(enabled=!bin) {
+                                    val kind=when {
+                                        e.mime.startsWith("image/")->Mark.Photos
+                                        e.mime.startsWith("video/")->Mark.Video
+                                        else->Mark.Document
+                                    }
+                                    Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceContainer,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center) {
+                                        Symbol(kind,sizeDp=21,tint=MaterialTheme.colorScheme.primary)
+                                    }
+                                    Column(Modifier.weight(1f).padding(start=12.dp).clickable(enabled=!bin) {
                                         editing=e;rename=e.name;move=e.folder
                                     }.padding(vertical=12.dp)) {
-                                        Text(e.name,fontWeight=FontWeight.Medium,maxLines=2)
+                                        Text(e.name,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
                                         if(bin) Text(if(e.trashDays==0) "Sin vencimiento" else "${CloudRemoval.daysLeft(e.trashed,System.currentTimeMillis(),e.trashDays)} días restantes",fontSize=12.sp)
                                         Text(Formatter.formatShortFileSize(this@Main,e.size)+" · "+e.folder.ifBlank{"Raíz"}+
-                                            (if((sizes[e.hash]?:0)>1) " · Duplicado" else ""),fontSize=12.sp)
+                                            (if((sizes[e.hash]?:0)>1) " · Duplicado" else ""),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    TextButton(enabled=!busy && !bin,onClick={app.task("Favorito"){star(e)}}){Text(if(e.uid in stars) "★" else "☆",fontSize=22.sp)}
-                                    if(bin) TextButton(enabled=!busy,onClick={app.task("Restaurar"){edit(e,trash=0L)}}){Text("Restaurar")}
-                                    else TextButton(enabled=!busy,onClick={selected=e;save.launch(e.name)}){Text("Guardar")}
-                                    TextButton(enabled=!busy,onClick={pending=e}){Symbol(Mark.Bin,if(bin) "Borrar definitivamente" else CloudRemoval.action,tint=MaterialTheme.colorScheme.error)}
+                                    if(bin) {
+                                        TextButton(enabled=!busy,onClick={app.task("Restaurar"){edit(e,trash=0L)}}){Text("Restaurar")}
+                                        IconButton(enabled=!busy,onClick={pending=e}){Symbol(Mark.Bin,"Borrar definitivamente",tint=MaterialTheme.colorScheme.error)}
+                                    } else {
+                                        if(e.uid in stars) Symbol(Mark.Heart,"Favorito",17,MaterialTheme.colorScheme.primary)
+                                        IconButton(onClick={editing=e;rename=e.name;move=e.folder}) {Symbol(Mark.More,"Opciones de ${e.name}")}
+                                    }
                                 }
                                 HorizontalDivider()
                             }
@@ -517,158 +560,168 @@ class Main:FragmentActivity() {
                             }
                         }
                     }
-                    else -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Surface(onClick={panel=true},color=MaterialTheme.colorScheme.surfaceContainer,shape=RoundedCornerShape(16.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                Symbol(Mark.Lock,tint=MaterialTheme.colorScheme.primary)
-                                Text("Almacenamiento y recuperación",Modifier.weight(1f),fontWeight=FontWeight.Medium)
-                            }
-                        }
-                        Text(app.network.state.collectAsState().value,fontSize=13.sp)
-                        SectionTitle("Apariencia")
-                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            listOf("Sistema","Claro","Oscuro","AMOLED").forEachIndexed { n,name->
-                                FilterChip(mode==n,{mode=n;getSharedPreferences("appearance",0).edit().putInt("mode",n).apply()},{Text(name)})
-                            }
-                        }
-                        Row {
-                            listOf("Dinámico","Jade","Violeta").forEachIndexed { n,name->
-                                TextButton(onClick={accent=n;getSharedPreferences("appearance",0).edit().putInt("accent",n).apply()}){Text(if(accent==n) "✓ $name" else name)}
-                            }
-                        }
-                        var autoplay by remember { mutableStateOf(app.secrets.read("autoplay")=="yes") }
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            Text("Reproducir videos sin sonido al abrirlos",Modifier.weight(1f))
-                            Switch(autoplay,{autoplay=it;app.secrets.put("autoplay",if(it) "yes" else "no")})
-                        }
-                        SectionTitle("Documentos y widgets")
-                        ScanButton(app)
-                        TextButton(onClick={app.widget(null)}){Text("Quitar foto del widget")}
-                        SectionTitle("Papelera de Telegram")
-                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            for(days in listOf(30,60,90,0)) FilterChip(period==days,{
-                                app.secrets.put("trash-days",days.toString());period=days
-                            },{Text(if(days==0) "Sin límite" else "$days días")},enabled=!busy)
-                        }
-                        Text("Solo para nuevas eliminaciones. Los originales del teléfono se conservan.",fontSize=13.sp)
-                        SectionTitle("Frecuencia de respaldo")
-                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                            for(hours in listOf(1,6,12,24)) FilterChip(interval==hours,{
-                                app.secrets.put("interval",hours.toString());interval=hours
-                                if(cameraEnabled) app.camera(true,wifi)
-                                roots.firstOrNull()?.let { app.backups(Uri.parse(it)) }
-                            },{Text("$hours h")},enabled=!busy)
-                        }
-                        OutlinedButton(enabled=!busy,onClick={
-                            val now=java.time.LocalTime.now()
-                            android.app.TimePickerDialog(this@Main,{ _,h,m ->
-                                hour=h;minute=m
-                                app.secrets.put("backup-minute",m.toString())
-                                app.secrets.put("backup-hour",h.toString())
-                                if(cameraEnabled) app.camera(true,wifi)
-                                roots.firstOrNull()?.let { app.backups(Uri.parse(it)) }
-                            },if(hour<0) now.hour else hour,minute,true).show()
-                        }) { Text(if(hour<0) "Programar primer respaldo" else "Inicio aproximado · %02d:%02d".format(hour,minute)) }
-                        if(hour>=0) TextButton(enabled=!busy,onClick={
-                            hour=-1
-                            app.secrets.remove("backup-hour")
-                            if(cameraEnabled) app.camera(true,wifi)
-                            roots.firstOrNull()?.let { app.backups(Uri.parse(it)) }
-                        }) { Text("Quitar hora de inicio") }
-                        SectionTitle("Respaldo de fotos y videos")
-                        Text(if(cameraEnabled) "$albumCount carpetas · Cada $interval h según Android"+(if(wifi) " · Solo Wi-Fi" else "") else "Selecciona los álbumes del teléfono para respaldarlos.",fontSize=13.sp)
-                        var kind by remember { mutableStateOf(app.secrets.read("camera-kind") ?: "all") }
-                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            for((id,title) in listOf("all" to "Ambos","photos" to "Solo fotos","videos" to "Solo videos")) {
-                                FilterChip(kind==id,{
-                                    app.secrets.put("camera-kind",id)
-                                    kind=id
-                                    if(cameraEnabled) app.camera(true,wifi)
-                                },{Text(title)},enabled=!busy)
-                            }
-                        }
-                        DiscoveryButton(discovery){chooseAlbums=true}
-                        if(cameraEnabled) {
-                            var instant by remember { mutableStateOf(app.secrets.read("instant")=="yes") }
-                            Row(verticalAlignment=Alignment.CenterVertically) {
-                                Text("Respaldar al detectar cambios",Modifier.weight(1f))
-                                Switch(instant,{instant=it;app.secrets.put("instant",if(it) "yes" else "no");app.watchPhotos()},enabled=!busy)
-                            }
-                            if(instant) Text("Adicional al horario. Respeta red, batería y carpetas seleccionadas.",fontSize=12.sp)
-                        }
-                        if(cameraEnabled) TextButton(enabled=!busy,onClick={
-                            app.camera(false,wifi);cameraEnabled=false;albumCount=0
-                        }) { Text("Desactivar respaldo de fotos") }
-                        HorizontalDivider()
-                        SectionTitle("Telegram · $location")
-                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            FilterChip(manual,{manual=true;channelName=""},{Text("Por enlace")},enabled=!finding)
-                            FilterChip(!manual,{manual=false;invite=""},{Text("Por nombre")},enabled=!finding)
-                        }
-                        if(manual) Field("Enlace privado de Telegram",invite,true){invite=it}
-                        else Field("Título del canal privado",channelName){channelName=it}
-                        if(backup || cameraEnabled) Text("Desactiva los respaldos para cambiar de destino.")
-                        Button(enabled=!busy && !backup && !cameraEnabled && !finding && (!manual || invite.isNotBlank()),onClick={
-                            app.findChannels(if(manual) invite else channelName,manual)
-                            invite=""
-                            channelName=""
-                        }){ Text(when { finding -> "Consultando…"; manual -> "Verificar enlace"; else -> "Buscar canal" }) }
-                        if(finding) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if(notice.isNotBlank()) Text(notice)
-                        val savedChannels=remember(location,choices) {
-                            val list=org.json.JSONObject(app.secrets.read("channels-${app.td.saved}") ?: "{}")
-                            list.keys().asSequence().map { Destination(it.toLong(),list.getString(it),app.secrets.read("group-${app.td.saved}-$it")?.toLongOrNull()) }.toList()
-                        }
-                        if(savedChannels.isNotEmpty()) OutlinedButton(enabled=!busy,onClick={
-                            channels=savedChannels.filter { it.id<0 }
-                            distribute.launch(arrayOf("*/*"))
-                        }) { Text("Distribuir archivos entre canales") }
-                        val options=(choices+savedChannels+Destination(app.td.saved,"Mensajes guardados")).distinctBy {it.id}
-                        options.forEach { loc ->
-                            TextButton(enabled=!busy && !backup && !cameraEnabled && !finding && loc.id!=app.td.owner,onClick={
-                                app.select(loc)
-                                folder=""
-                            }){Text(loc.name,maxLines=2)}
-                        }
-                        SectionTitle("Otras carpetas")
-                        Text("Respaldo periódico de todos los archivos directamente dentro de cada carpeta, sin subcarpetas. Evita repetir los álbumes seleccionados arriba.",fontSize=13.sp)
-                        roots.forEach { dir ->
-                            Row(verticalAlignment=Alignment.CenterVertically) {
-                                Text(android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(dir)),Modifier.weight(1f))
-                                TextButton(enabled=!busy,onClick={app.backups(Uri.parse(dir),true);roots=app.roots()}) {Text("Quitar")}
-                            }
-                        }
-                        OutlinedButton(enabled=!busy,onClick={directory.launch(null)}) {Text("Agregar carpeta")}
-                        Text("Los nombres y contenidos se cifran antes de subirlos. Conserva otra copia de los documentos importantes.")
-                        OutlinedButton(onClick={
-                            verify {
-                                unlocked=true
-                                app.pin.value=!pin
-                                app.secrets.put("bio",if(pin) "no" else "yes")
-                            }
-                        }){Text(if(pin) "Desactivar bloqueo" else "Activar bloqueo con huella o clave del teléfono")}
-                        SectionTitle("Recuperación con Telegram")
-                        Text("Cuenta vinculada en este teléfono. Actualiza la copia para otros dispositivos si cambias de canal.",fontSize=13.sp)
-                        val verifiedLink=remember(busy,location) { app.secrets.read("link-verified-${app.td.saved}")?.toLongOrNull() }
-                        if(verifiedLink!=null) Text("Última comprobación · "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(verifiedLink)),fontSize=12.sp)
-                        Button(enabled=!busy,onClick={confirmLink=true}){Text(if(verifiedLink==null) "Vincular con Telegram" else "Actualizar vinculación")}
-                        OutlinedButton(enabled=!busy,onClick={verify {app.verifyLink()}}) {Text("Comprobar clave y destino")}
-                        val recoveryStatus by app.loginStatus.collectAsState()
-                        val destinations by app.indexResults.collectAsState()
+                    else -> if(setting==null) {
                         val pendingIds by app.pendingIndexes.collectAsState()
-                        if(recoveryStatus.isNotBlank()) Text(recoveryStatus,style=MaterialTheme.typography.bodySmall)
-                        destinations.forEach { (id,result)->
-                            Text(result,style=MaterialTheme.typography.bodySmall,
-                                color=if(id in pendingIds) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
+                        SettingsHome(location,if(cameraEnabled) "$albumCount carpetas · Cada $interval h" else "Elegir fotos, videos y carpetas",pendingIds.size,settingsScroll) { option->
+                            if(option.panel) panel=option else setting=option
                         }
-                        if(pendingIds.isNotEmpty()) Button(enabled=!busy,onClick={app.refreshLibrary(true)}) {
-                            Text("Reintentar pendientes (${pendingIds.size})")
+                    } else key(setting) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=24.dp),
+                            verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            when(setting) {
+                            Preference.Look -> {
+                                SectionTitle("Apariencia")
+                                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    listOf("Sistema","Claro","Oscuro","AMOLED").forEachIndexed { n,name->
+                                        FilterChip(mode==n,{mode=n;getSharedPreferences("appearance",0).edit().putInt("mode",n).apply()},{Text(name)})
+                                    }
+                                }
+                                Row {
+                                    listOf("Dinámico","Jade","Violeta").forEachIndexed { n,name->
+                                        TextButton(onClick={accent=n;getSharedPreferences("appearance",0).edit().putInt("accent",n).apply()}){Text(if(accent==n) "✓ $name" else name)}
+                                    }
+                                }
+                                var autoplay by remember { mutableStateOf(app.secrets.read("autoplay")=="yes") }
+                                Row(verticalAlignment=Alignment.CenterVertically) {
+                                    Text("Reproducir videos sin sonido al abrirlos",Modifier.weight(1f))
+                                    Switch(autoplay,{autoplay=it;app.secrets.put("autoplay",if(it) "yes" else "no")})
+                                }
+                            }
+                            Preference.Tools -> {
+                                ScanButton(app)
+                                TextButton(onClick={app.widget(null)}){Text("Quitar foto del widget")}
+                            }
+                            Preference.Trash -> {
+                                Text("Conservar en la nube durante",style=MaterialTheme.typography.titleMedium)
+                                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    for(days in listOf(30,60,90,0)) FilterChip(period==days,{
+                                        app.secrets.put("trash-days",days.toString());period=days
+                                    },{Text(if(days==0) "Sin límite" else "$days días")},enabled=!busy)
+                                }
+                                Text("Solo para nuevas eliminaciones. Los originales del teléfono se conservan.",fontSize=13.sp)
+                            }
+                            Preference.Backup -> {
+                                SectionTitle("Respaldo de fotos y videos")
+                                Text(if(cameraEnabled) "$albumCount carpetas · Cada $interval h según Android"+(if(wifi) " · Solo Wi-Fi" else "") else "Selecciona los álbumes del teléfono para respaldarlos.",fontSize=13.sp)
+                                var kind by remember { mutableStateOf(app.secrets.read("camera-kind") ?: "all") }
+                                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    for((id,title) in listOf("all" to "Ambos","photos" to "Solo fotos","videos" to "Solo videos")) {
+                                        FilterChip(kind==id,{
+                                            app.secrets.put("camera-kind",id)
+                                            kind=id
+                                            if(cameraEnabled) app.camera(true,wifi)
+                                        },{Text(title)},enabled=!busy)
+                                    }
+                                }
+                                DiscoveryButton(discovery){chooseAlbums=true}
+                                if(cameraEnabled) {
+                                    var instant by remember { mutableStateOf(app.secrets.read("instant")=="yes") }
+                                    Row(verticalAlignment=Alignment.CenterVertically) {
+                                        Text("Respaldar al detectar cambios",Modifier.weight(1f))
+                                        Switch(instant,{instant=it;app.secrets.put("instant",if(it) "yes" else "no");app.watchPhotos()},enabled=!busy)
+                                    }
+                                    if(instant) Text("Adicional al horario. Respeta red, batería y carpetas seleccionadas.",fontSize=12.sp)
+                                }
+                                if(cameraEnabled) TextButton(enabled=!busy,onClick={
+                                    app.camera(false,wifi);cameraEnabled=false;albumCount=0
+                                }) { Text("Desactivar respaldo de fotos") }
+                                SectionTitle("Frecuencia de respaldo")
+                                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                    for(hours in listOf(1,6,12,24)) FilterChip(interval==hours,{
+                                        app.secrets.put("interval",hours.toString());interval=hours
+                                        if(cameraEnabled) app.camera(true,wifi)
+                                        roots.firstOrNull()?.let { app.backups(Uri.parse(it)) }
+                                    },{Text("$hours h")},enabled=!busy)
+                                }
+                                OutlinedButton(enabled=!busy,onClick={
+                                    val now=java.time.LocalTime.now()
+                                    android.app.TimePickerDialog(this@Main,{ _,h,m ->
+                                        hour=h;minute=m
+                                        app.secrets.put("backup-minute",m.toString())
+                                        app.secrets.put("backup-hour",h.toString())
+                                        if(cameraEnabled) app.camera(true,wifi)
+                                        roots.firstOrNull()?.let { app.backups(Uri.parse(it)) }
+                                    },if(hour<0) now.hour else hour,minute,true).show()
+                                }) { Text(if(hour<0) "Programar primer respaldo" else "Inicio aproximado · %02d:%02d".format(hour,minute)) }
+                                if(hour>=0) TextButton(enabled=!busy,onClick={
+                                    hour=-1
+                                    app.secrets.remove("backup-hour")
+                                    if(cameraEnabled) app.camera(true,wifi)
+                                    roots.firstOrNull()?.let { app.backups(Uri.parse(it)) }
+                                }) { Text("Quitar hora de inicio") }
+                                SectionTitle("Otras carpetas")
+                                Text("Respaldo periódico de todos los archivos directamente dentro de cada carpeta, sin subcarpetas. Evita repetir los álbumes seleccionados arriba.",fontSize=13.sp)
+                                roots.forEach { dir ->
+                                    Row(verticalAlignment=Alignment.CenterVertically) {
+                                        Text(android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(dir)),Modifier.weight(1f))
+                                        TextButton(enabled=!busy,onClick={app.backups(Uri.parse(dir),true);roots=app.roots()}) {Text("Quitar")}
+                                    }
+                                }
+                                OutlinedButton(enabled=!busy,onClick={directory.launch(null)}) {Text("Agregar carpeta")}
+                                Text("Los nombres y contenidos se cifran antes de subirlos. Conserva otra copia de los documentos importantes.")
+                            }
+                            Preference.Destination -> {
+                                Text("Destino actual",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+                                Text(location,style=MaterialTheme.typography.titleLarge)
+                                Text(app.network.state.collectAsState().value,style=MaterialTheme.typography.bodySmall)
+                                SectionTitle("Cambiar destino")
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(manual,{manual=true;channelName=""},{Text("Por enlace")},enabled=!finding)
+                                    FilterChip(!manual,{manual=false;invite=""},{Text("Por nombre")},enabled=!finding)
+                                }
+                                if(manual) Field("Enlace privado de Telegram",invite,true){invite=it}
+                                else Field("Título del canal privado",channelName){channelName=it}
+                                if(backup || cameraEnabled) Text("Desactiva los respaldos para cambiar de destino.")
+                                Button(enabled=!busy && !backup && !cameraEnabled && !finding && (!manual || invite.isNotBlank()),onClick={
+                                    app.findChannels(if(manual) invite else channelName,manual)
+                                    invite=""
+                                    channelName=""
+                                }){ Text(when { finding -> "Consultando…"; manual -> "Verificar enlace"; else -> "Buscar canal" }) }
+                                if(finding) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                if(notice.isNotBlank()) Text(notice)
+                                val savedChannels=remember(location,choices) {
+                                    val list=org.json.JSONObject(app.secrets.read("channels-${app.td.saved}") ?: "{}")
+                                    list.keys().asSequence().map { Destination(it.toLong(),list.getString(it),app.secrets.read("group-${app.td.saved}-$it")?.toLongOrNull()) }.toList()
+                                }
+                                if(savedChannels.isNotEmpty()) OutlinedButton(enabled=!busy,onClick={
+                                    channels=savedChannels.filter { it.id<0 }
+                                    distribute.launch(arrayOf("*/*"))
+                                }) { Text("Distribuir archivos entre canales") }
+                                val options=(choices+savedChannels+Destination(app.td.saved,"Mensajes guardados")).distinctBy {it.id}
+                                options.forEach { loc ->
+                                    TextButton(enabled=!busy && !backup && !cameraEnabled && !finding && loc.id!=app.td.owner,onClick={
+                                        app.select(loc)
+                                        folder=""
+                                    }){Text(loc.name,maxLines=2)}
+                                }
+                                HorizontalDivider()
+                                TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión",color=MaterialTheme.colorScheme.error)}
+                            }
+                            Preference.Restore -> {
+                                Text("Cuenta vinculada en este teléfono. Actualiza la copia para otros dispositivos si cambias de canal.",fontSize=13.sp)
+                                val verifiedLink=remember(busy,location) { app.secrets.read("link-verified-${app.td.saved}")?.toLongOrNull() }
+                                if(verifiedLink!=null) Text("Última comprobación · "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(verifiedLink)),fontSize=12.sp)
+                                Button(enabled=!busy,onClick={confirmLink=true}){Text(if(verifiedLink==null) "Vincular con Telegram" else "Actualizar vinculación")}
+                                OutlinedButton(enabled=!busy,onClick={verify {app.verifyLink()}}) {Text("Comprobar clave y destino")}
+                                val recoveryStatus by app.loginStatus.collectAsState()
+                                val destinations by app.indexResults.collectAsState()
+                                val pendingIds by app.pendingIndexes.collectAsState()
+                                if(recoveryStatus.isNotBlank()) Text(recoveryStatus,style=MaterialTheme.typography.bodySmall)
+                                destinations.forEach { (id,result)->
+                                    Text(result,style=MaterialTheme.typography.bodySmall,
+                                        color=if(id in pendingIds) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
+                                }
+                                if(pendingIds.isNotEmpty()) Button(enabled=!busy,onClick={app.refreshLibrary(true)}) {
+                                    Text("Reintentar pendientes (${pendingIds.size})")
+                                }
+                                OutlinedButton(enabled=!busy,onClick={app.refreshLibrary()}) {Text("Recuperar todos los índices")}
+                                OutlinedButton(onClick={if(show) show=false else verify {show=true}}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
+                                if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
+                                OutlinedButton(onClick={panel=Preference.Index}) {Text("Índices y versiones")}
+                            }
+                            else -> Unit
+                            }
                         }
-                        OutlinedButton(enabled=!busy,onClick={app.refreshLibrary()}) {Text("Recuperar todos los índices")}
-                        OutlinedButton(onClick={if(show) show=false else verify {show=true}}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
-                        if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 1.0.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
-                        TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión")}
                     }
                 }
             }
@@ -685,6 +738,15 @@ class Main:FragmentActivity() {
                         if(readable(entry)) TextButton(onClick={editing=null;document=entry}){Text("Vista previa")}
                         TextButton(enabled=!busy,onClick={editing=null;app.shareCopy(entry)}) {Text("Compartir copia descifrada")}
                     }
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton(enabled=!busy,onClick={editing=null;selected=entry;save.launch(entry.name)}) {
+                            Symbol(Mark.Download,sizeDp=18);Text("  Descargar")
+                        }
+                        TextButton(enabled=!busy,onClick={editing=null;app.task("Favorito"){star(entry)}}) {
+                            Symbol(Mark.Heart,sizeDp=18);Text(if(entry.uid in stars) "  Quitar favorito" else "  Favorito")
+                        }
+                    }
+                    HorizontalDivider()
                     Field("Nombre",rename){rename=it}
                     Field("Carpeta o álbum",move){move=it}
                     Row(verticalAlignment=Alignment.CenterVertically) {
@@ -695,6 +757,11 @@ class Main:FragmentActivity() {
                             app.task("Editar"){ edit(entry,name,destination) }
                             editing=null
                         }){Text("Guardar")}
+                    }
+                    HorizontalDivider()
+                    TextButton(enabled=!busy,onClick={editing=null;pending=entry}) {
+                        Symbol(Mark.Bin,sizeDp=18,tint=MaterialTheme.colorScheme.error)
+                        Text("  "+CloudRemoval.action,color=MaterialTheme.colorScheme.error)
                     }
                     Spacer(Modifier.height(18.dp))
                 }
