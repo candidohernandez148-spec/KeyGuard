@@ -314,6 +314,13 @@ class Drive:Application(),coil.ImageLoaderFactory {
     fun signOut(forget:Boolean=false)=act {
         loginJob?.cancelAndJoin()
         linking.value=false
+        if(td.saved>0 && family.exists()) {
+            val user=td.saved
+            val chat=JSONObject(requireNotNull(secrets.read("family-v1-$user"))).getLong("chat")
+            WorkManager.getInstance(this@Drive).cancelUniqueWork("family-folders-$user-$chat")
+            if(forget) secrets.remove("family-v1-$user")
+            family.clear()
+        }
         if(forget && td.saved>0) accounts.forget(td.saved)
         search?.cancelAndJoin()
         notice.value=""

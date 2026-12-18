@@ -27,8 +27,8 @@ internal fun FamilySettings(app:Drive,incoming:String,open:()->Unit) {
     val user=app.td.saved
     var code by remember {mutableStateOf("")}
     var raw by remember(incoming) { mutableStateOf(incoming) }
-    var token by remember {mutableStateOf("")}
-    var proof by remember {mutableStateOf("")}
+    var token by remember(incoming) {mutableStateOf(incoming.takeIf {it.startsWith("NXREQ.")}.orEmpty())}
+    var proof by remember(state.owner,user) {mutableStateOf("")}
     var qr by remember {mutableStateOf(false)}
     var configured by remember {mutableStateOf(service.exists())}
     var prompt by remember {mutableStateOf("")}
@@ -82,10 +82,11 @@ internal fun FamilySettings(app:Drive,incoming:String,open:()->Unit) {
         IconButton(enabled=!busy,onClick={service.launch {sync()}}){Symbol(Mark.Sync,"Actualizar permisos")}
     }
     if(!state.ready) {
-        if(state.request.isNotBlank()) {
+        if(state.request.isNotBlank() && state.account==user) {
             Text("Comparte esta solicitud con el propietario y compara la huella por otra vía. Después pulsa Actualizar permisos.")
             val fp=remember(state.request) {
-                FamilyKeys.fingerprint(org.json.JSONObject(service.store.read("family-v1-$user")!!).getJSONObject("identity").device().signer())
+                val packet=org.json.JSONObject(android.util.Base64.decode(state.request.substring(6),android.util.Base64.URL_SAFE).decodeToString())
+                FamilyKeys.fingerprint(FamilyKeys.inspect(packet).device().signer())
             }
             Text(fp)
             Button(onClick={app.shareText(state.request)}) { Text("Enviar solicitud") }
@@ -100,6 +101,7 @@ internal fun FamilySettings(app:Drive,incoming:String,open:()->Unit) {
         var hours by remember {mutableIntStateOf(24)}
         var reusable by remember {mutableStateOf(false)}
         Text("Invitar integrantes",style=MaterialTheme.typography.titleMedium)
+        Text("Antes de invitar, guarda tu copia cifrada de recuperación. Solo aprueba solicitudes de personas que reconozcas.")
         Text("Código del propietario · "+state.fingerprint)
         Row {
             listOf(1,24,168).forEach {h->FilterChip(selected=hours==h,onClick={hours=h},label={Text(if(h==168) "7 días" else "$h h")})}

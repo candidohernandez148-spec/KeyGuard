@@ -47,7 +47,8 @@ class Main:FragmentActivity() {
             Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)
             else -> null
         }
-        if(incomingLink!=null && runCatching {FamilyInvite.parse(incomingLink)}.isSuccess) familyLink=incomingLink
+        if(incomingLink!=null && incomingLink.length<=8192 &&
+            (incomingLink.startsWith("NXREQ.") || runCatching {FamilyInvite.parse(incomingLink)}.isSuccess)) familyLink=incomingLink
         val files=when(i?.action) {
             Intent.ACTION_SEND -> listOfNotNull(i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
             Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
@@ -393,7 +394,9 @@ class Main:FragmentActivity() {
         var sort by remember { mutableIntStateOf(0) }
         val tabs=remember { listOf("Nube","Transferencias","Ajustes","Fotos","Colecciones","Buscar") }
         val switchTab:(Int)->Unit={ tab=it;settingsBack() }
+        val familyState by app.family.view.collectAsState()
         var shared by remember(app.td.saved) { mutableStateOf(app.family.exists()) }
+        LaunchedEffect(familyState.account) { if(familyState.account==0L && !app.family.exists()) shared=false }
         LaunchedEffect(familyLink) {
             if(familyLink.isNotEmpty()) {tab=2;setting=Preference.Family}
         }
@@ -401,7 +404,7 @@ class Main:FragmentActivity() {
         Column(Modifier.fillMaxSize()) {
             if(tab==2 && setting!=null) PreferenceHeader(requireNotNull(setting),::settingsBack)
             else TransferHeader(app,tab,tabs[tab],uploads.size,busy,switchTab)
-            if(tab==3 && (app.family.exists() || shared)) {
+            if(tab==3 && (familyState.account!=0L || shared)) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
                     FilterChip(selected=shared,onClick={shared=true},label={Text("Compartido")})
                     FilterChip(selected=!shared,onClick={shared=false},label={Text("Personal")})

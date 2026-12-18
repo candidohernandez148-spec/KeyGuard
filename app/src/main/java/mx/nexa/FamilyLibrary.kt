@@ -17,6 +17,8 @@ internal class FamilyLibrary(val app:Drive) {
     val busy=MutableStateFlow(false)
     private val lock=Mutex()
     private val db=FamilyCache(app)
+    private var warm:FamilyLedger?=null
+    private var lastId=0L
     val store get()=app.secrets
     val account get()=app.td.saved
     private fun profile(user:Long)="family-v1-$user"
@@ -26,7 +28,7 @@ internal class FamilyLibrary(val app:Drive) {
         store.put(profile(account),c.toString())
     }
     fun exists()=account>0 && store.read(profile(account))!=null
-    fun clear() { view.value=FamilyView();status.value="" }
+    fun clear() { warm=null;lastId=0L;view.value=FamilyView();status.value="" }
     suspend fun run(action:suspend FamilyLibrary.()->Unit) {
         val user=account
         lock.withLock {
@@ -65,6 +67,8 @@ internal class FamilyLibrary(val app:Drive) {
         val info=td.call(obj("checkChatInviteLink","invite_link" to url))
         require(info.optJSONObject("type")?.optString("@type")=="inviteLinkChatTypeChannel" && !info.optBoolean("is_public")) { "El enlace debe ser de un canal privado" }
         val id=info.optLong("chat_id").takeIf { it<0 } ?: td.call(obj("joinChatByInviteLink","invite_link" to url)).getLong("id")
+        if(info.optInt("accessible_for")>0 && info.optLong("chat_id")<0)
+            require(td.call(obj("joinChatByInviteLink","invite_link" to url)).getLong("id")==id)
         val channel=FamilyChannel(app,user,id)
         require(!channel.rights().first) { "Usa Crear o Recuperar como propietario" }
         val code=fingerprint.trim().uppercase()
@@ -102,17 +106,24 @@ internal class FamilyLibrary(val app:Drive) {
         try {
             val rights=channel.rights()
             check(rights.first==ledger.owner) { "Cambió el propietario del canal" }
-            val old=if(reset) emptyList() else db.load(scope)
+            val cached=warm?.takeIf { !reset && it.scope==ledger.scope && it.self.signer()==ledger.self.signer() && it.version==c.optLong("version") }
+            val old=if(reset || cached!=null) emptyList() else db.load(scope)
             val fresh=mutableListOf<Record>()
-            channel.history(old.lastOrNull()?.id ?: 0L) { id,tag->
+            channel.history(if(cached!=null) lastId else old.lastOrNull()?.id ?: 0L) { id,tag->
                 if(tag==ROSTER || tag==EVENT) fresh.add(Record(id,tag,channel.read(id,tag)))
+            }
+            if(cached!=null && fresh.isEmpty() && view.value.ready) {
+                channel.guard()
+                view.value=view.value.copy(write=rights.second)
+                return channel to cached
             }
             if(old.isEmpty() && fresh.isEmpty() && c.has("initial") && ledger.owner) {
                 val packet=c.getString("initial").bytes()
                 fresh.add(Record(channel.post(ROSTER,packet),ROSTER,packet))
             }
             if(reset) check(db.load(scope).all { oldRow->fresh.any { it.id==oldRow.id } }) { "Faltan registros. Se conserva el índice anterior." }
-            ledger.replay(old+fresh.sortedBy { it.id })
+            val all=(if(cached!=null) db.load(scope) else old)+fresh.sortedBy {it.id}
+            ledger.replay(all)
             check(ledger.version>=c.optLong("version")) { "Historial de permisos incompleto" }
             channel.guard()
             db.persist(scope,fresh,reset)
@@ -121,10 +132,15 @@ internal class FamilyLibrary(val app:Drive) {
             c.put("version",ledger.version)
             save(c)
             val list=ledger.files.values.distinctBy { it.hash }.sortedByDescending { it.meta.optLong("date") }
+            lastId=all.last().id
+            warm=ledger
             view.value=base.copy(write=rights.second,members=ledger.devices,items=list,ready=true,request="")
             return channel to ledger
         } catch(e:Exception) {
-            if(account==channel.account && e !is CancellationException) view.value=base
+            if(account==channel.account && e !is CancellationException) {
+                warm=null
+                view.value=base
+            }
             throw e
         }
     }

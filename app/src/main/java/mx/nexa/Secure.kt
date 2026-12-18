@@ -46,7 +46,7 @@ class Secure(ctx:Context) {
     @Synchronized fun remove(name:String) { check(prefs.edit().remove(name).commit()) }
     @Synchronized fun clearSession() {
         val edit=prefs.edit()
-        prefs.all.keys.filterNot { it.startsWith(AccountLink.PREFIX) }.forEach {edit.remove(it)}
+        prefs.all.keys.filterNot { it.startsWith(AccountLink.PREFIX) || it.startsWith("family-v1-") || it.startsWith("family-used-") }.forEach {edit.remove(it)}
         check(edit.commit())
     }
     fun clear() { check(prefs.edit().clear().commit()) }

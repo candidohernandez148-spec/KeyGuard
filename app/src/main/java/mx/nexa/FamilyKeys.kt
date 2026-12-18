@@ -2,7 +2,7 @@ package mx.nexa
 
 import com.google.crypto.tink.*
 import com.google.crypto.tink.hybrid.HybridConfig
-import com.google.crypto.tink.hybrid.PredefinedHybridParameters
+import com.google.crypto.tink.hybrid.HpkeParameters
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.security.*
@@ -21,8 +21,13 @@ internal object FamilyKeys {
     }
     fun create(user:Long):JSONObject {
         val pair=KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-        val hybrid=KeysetHandle.generateNew(PredefinedHybridParameters.DHKEM_X25519_HKDF_SHA256_HKDF_SHA256_AES_256_GCM)
-        val device=json("user" to user,"sign" to pair.public.encoded.b64(),"box" to packed(hybrid.publicKeysetHandle))
+        val params=HpkeParameters.builder()
+            .setKemId(HpkeParameters.KemId.DHKEM_X25519_HKDF_SHA256)
+            .setKdfId(HpkeParameters.KdfId.HKDF_SHA256)
+            .setAeadId(HpkeParameters.AeadId.AES_256_GCM)
+            .setVariant(HpkeParameters.Variant.TINK).build()
+        val hybrid=KeysetHandle.generateNew(params)
+        val device=json("user" to user,"sign" to pair.public.encoded.b64(),"box" to packed(hybrid.getPublicKeysetHandle()))
         return json("device" to device,"private" to pair.private.encoded.b64(),"secret" to packed(hybrid))
     }
     fun wrap(recipient:JSONObject,secret:ByteArray,context:String):String {
