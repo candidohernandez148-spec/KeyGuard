@@ -318,7 +318,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
                         "Cambió la cuenta o la biblioteca. Vuelve a elegir el canal."
                     }
                     val profile=request.withoutChannel(accounts.profile(user))
-                    val fallback=if(request.active) readLocal(user) else null
+                    val fallback=if(request.active) vault.readLocal(user) else null
                     val values=mutableMapOf(
                         "channels-$user" to profile.getJSONObject("channels").toString(),
                         "destination-$user" to profile.getLong("active").toString(),
@@ -349,8 +349,8 @@ class Drive:Application(),coil.ImageLoaderFactory {
                     if(fallback!=null) {
                         td.owner=user
                         td.location.value="Mensajes guardados"
-                        applyLocal(fallback)
-                        clearPreviews()
+                        vault.applyLocal(fallback)
+                        vault.clearPreviews()
                         uploads.saved.value=null
                     }
                     if(request.shared) family.clear()
