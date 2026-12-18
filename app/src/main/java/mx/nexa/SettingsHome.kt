@@ -12,6 +12,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 
 internal enum class Preference(val title:String,val mark:Mark,val panel:Boolean=false) {
+    Family("Almacenamiento compartido",Mark.Albums),
     Backup("Respaldo automático",Mark.Sync),
     Destination("Cuenta y canales",Mark.Cloud),
     Storage("Almacenamiento",Mark.Folder,true),
@@ -33,6 +34,7 @@ internal fun SettingsHome(location:String,backup:String,pending:Int,scroll:Scrol
         SettingsGroup("Biblioteca",listOf(
             Preference.Backup to backup,
             Preference.Destination to location,
+            Preference.Family to "Invitar, unirse y elegir carpetas",
             Preference.Storage to "Espacio por carpeta y caché",
             Preference.Trash to "Conservación en Telegram"
         ),open)
@@ -45,7 +47,7 @@ internal fun SettingsHome(location:String,backup:String,pending:Int,scroll:Scrol
             Preference.Look to "",Preference.Transfers to "",Preference.Tools to "",
             Preference.Health to "",Preference.Updates to ""
         ),open)
-        Text("NexaDrive 1.0.1",Modifier.align(Alignment.CenterHorizontally).padding(top=18.dp),
+        Text("NexaDrive 1.1.0",Modifier.align(Alignment.CenterHorizontally).padding(top=18.dp),
             color=c.onSurfaceVariant,style=MaterialTheme.typography.labelMedium)
     }
 }

@@ -36,6 +36,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
     lateinit var td:Telegram
     lateinit var vault:Vault
     lateinit var uploads:Queue
+    internal val family by lazy { FamilyLibrary(this) }
     val openQueue=MutableStateFlow(false)
     val linking=MutableStateFlow(false)
     val loginStatus=MutableStateFlow("")
@@ -61,6 +62,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
         scope.launch { monitor() }
         scope.launch {
             td.stage.collect {
+                family.clear()
                 ready.value=false
                 if(it=="Listo") {
                     destinations.value=emptyList()

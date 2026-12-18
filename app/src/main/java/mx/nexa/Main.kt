@@ -31,6 +31,7 @@ import kotlinx.coroutines.*
 
 class Main:FragmentActivity() {
     private val app get()=application as Drive
+    private var familyLink by mutableStateOf("")
     private var shortcut by mutableIntStateOf(-1)
     private var mode by mutableIntStateOf(0)
     private var accent by mutableIntStateOf(0)
@@ -41,6 +42,12 @@ class Main:FragmentActivity() {
     private fun accept(i:Intent?) {
         shortcut=i?.getIntExtra("tab",-1) ?: -1
         updates=i?.getBooleanExtra("updates",false)==true
+        val incomingLink=when(i?.action) {
+            Intent.ACTION_VIEW -> i.dataString
+            Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        }
+        if(incomingLink!=null && runCatching {FamilyInvite.parse(incomingLink)}.isSuccess) familyLink=incomingLink
         val files=when(i?.action) {
             Intent.ACTION_SEND -> listOfNotNull(i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
             Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
@@ -386,10 +393,20 @@ class Main:FragmentActivity() {
         var sort by remember { mutableIntStateOf(0) }
         val tabs=remember { listOf("Nube","Transferencias","Ajustes","Fotos","Colecciones","Buscar") }
         val switchTab:(Int)->Unit={ tab=it;settingsBack() }
+        var shared by remember(app.td.saved) { mutableStateOf(app.family.exists()) }
+        LaunchedEffect(familyLink) {
+            if(familyLink.isNotEmpty()) {tab=2;setting=Preference.Family}
+        }
         val timelineState=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         Column(Modifier.fillMaxSize()) {
             if(tab==2 && setting!=null) PreferenceHeader(requireNotNull(setting),::settingsBack)
             else TransferHeader(app,tab,tabs[tab],uploads.size,busy,switchTab)
+            if(tab==3 && (app.family.exists() || shared)) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                    FilterChip(selected=shared,onClick={shared=true},label={Text("Compartido")})
+                    FilterChip(selected=!shared,onClick={shared=false},label={Text("Personal")})
+                }
+            }
             if(tab==4) DiscoveryButton(discovery){chooseAlbums=true}
             val gallery=tab in 3..5
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal=if(gallery) 0.dp else 16.dp),
@@ -397,7 +414,8 @@ class Main:FragmentActivity() {
 
                 when(tab) {
                     3,4,5 -> key(tab,app.td.saved,app.td.owner) {
-                        Gallery(app,tab==4,tab==5,timelineState,{callback ->verify(callback)}) { path ->
+                        if(tab==3 && shared) FamilyGallery(app) {tab=2;setting=Preference.Family}
+                        else Gallery(app,tab==4,tab==5,timelineState,{callback ->verify(callback)}) { path ->
                             folder=path
                             tab=0
                         }
@@ -569,6 +587,7 @@ class Main:FragmentActivity() {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=24.dp),
                             verticalArrangement=Arrangement.spacedBy(12.dp)) {
                             when(setting) {
+                            Preference.Family -> FamilySettings(app,familyLink) {familyLink="";shared=true;switchTab(3)}
                             Preference.Look -> {
                                 SectionTitle("Apariencia")
                                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {

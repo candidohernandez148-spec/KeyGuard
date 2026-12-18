@@ -20,6 +20,7 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
     private val seq=AtomicLong()
     private val replies=ConcurrentHashMap<Long,CompletableDeferred<JSONObject>>()
     private var sent=ConcurrentHashMap<Pair<Long,Long>,CompletableDeferred<Long>>()
+    @Volatile private var familyChat=0L
     @Volatile private var routing=0L
     suspend fun route(chat:Long,action:suspend (Telegram)->Unit) {
         require((chat<0 || chat==saved) && routing==0L && saved!=0L)
@@ -68,7 +69,7 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
                     "updateMessageSendSucceeded","updateMessageSendFailed" -> {
                         val msg=row.getJSONObject("message")
                         val id=msg.getLong("chat_id") to row.getLong("old_message_id")
-                        if(id.first!=owner && id.first!=routing && id.first!=saved) continue
+                        if(id.first!=owner && id.first!=routing && id.first!=familyChat && id.first!=saved) continue
                         val d=sent.computeIfAbsent(id){CompletableDeferred()}
                         if(row.has("error")) d.completeExceptionally(IllegalStateException("Telegram rechazó el envío"))
                         else d.complete(msg.getLong("id"))
@@ -225,8 +226,13 @@ open class Telegram(private val ctx:Context,private val store:Secure,private val
         try { call(obj(if(owner==0L) "close" else "logOut")) }
         catch(e:Exception) { closing=false;throw e }
     }
+    internal suspend fun sendFamily(file:File,tag:String,chat:Long,account:Long):Long {
+        check(chat<0 && account==saved && familyChat==0L && tag.startsWith("NF1/"))
+        familyChat=chat
+        try { return send(file,tag,chat=chat) } finally { familyChat=0L }
+    }
     suspend fun send(file:File,tag:String,replace:Long?=null,chat:Long=owner):Long {
-        require(chat==owner || chat==saved)
+        require(chat==owner || chat==saved || (chat<0 && chat==familyChat && tag.startsWith("NF1/")))
         val doc=obj("inputDocument","document" to obj("inputFileLocal","path" to file.path),"disable_content_type_detection" to true)
         val input=obj("inputMessageDocument","document" to doc,"caption" to obj("formattedText","text" to tag))
         if(replace!=null) {

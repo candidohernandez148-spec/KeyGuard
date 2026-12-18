@@ -1,0 +1,189 @@
+package mx.nexa
+
+import android.net.Uri
+import android.util.Base64
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.*
+import org.json.*
+
+internal data class FamilyView(val account:Long=0,val chat:Long=0,val owner:Boolean=false,val write:Boolean=false,
+    val fingerprint:String="",val members:List<JSONObject> = emptyList(),val items:List<SharedItem> = emptyList(),
+    val request:String="",val link:String="",val pending:String="",val ready:Boolean=false)
+
+internal class FamilyLibrary(val app:Drive) {
+    val view=MutableStateFlow(FamilyView())
+    val status=MutableStateFlow("")
+    val busy=MutableStateFlow(false)
+    private val lock=Mutex()
+    private val db=FamilyCache(app)
+    val store get()=app.secrets
+    val account get()=app.td.saved
+    private fun profile(user:Long)="family-v1-$user"
+    private fun config()=JSONObject(requireNotNull(store.read(profile(account))) { "Configura el almacenamiento compartido" })
+    private fun save(c:JSONObject) {
+        check(account>0 && c.getJSONObject("identity").device().user()==account)
+        store.put(profile(account),c.toString())
+    }
+    fun exists()=account>0 && store.read(profile(account))!=null
+    fun clear() { view.value=FamilyView();status.value="" }
+    suspend fun run(action:suspend FamilyLibrary.()->Unit) {
+        val user=account
+        lock.withLock {
+            check(user==account && user>0 && app.ready.value)
+            busy.value=true
+            status.value="Comprobando biblioteca…"
+            try {
+                action.invoke(this)
+                if(user==account && status.value.endsWith("…")) status.value="Actualizado"
+            } catch(e:Exception) {
+                if(user==account) status.value=if(e is CancellationException) "Operación interrumpida" else e.message?.take(120) ?: "No se pudo completar"
+                throw e
+            } finally { busy.value=false }
+        }
+    }
+    fun launch(action:suspend FamilyLibrary.()->Unit)=app.act { run(action) }
+    suspend fun create() {
+        require(!exists())
+        val channel=FamilyChannel(app,account,app.td.owner)
+        require(channel.chat<0 && channel.rights().first)
+        channel.history(0) { _,tag-> check(tag!=ROSTER) { "Ya existe una biblioteca. Recupera la identidad original." } }
+        val identity=FamilyKeys.create(account)
+        val ledger=FamilyLedger(channel.chat,identity.device().signer(),identity)
+        val packet=ledger.access(listOf(ledger.self),true)
+        val cfg=json("identity" to identity,"chat" to channel.chat,"root" to ledger.root,"initial" to packet.b64())
+        channel.guard()
+        save(cfg)
+        channel.post(ROSTER,packet)
+        sync()
+    }
+    suspend fun join(raw:String,fingerprint:String) {
+        require(!exists())
+        val user=account
+        val td=app.td
+        val url=Invite.normalize(raw)
+        val info=td.call(obj("checkChatInviteLink","invite_link" to url))
+        require(info.optJSONObject("type")?.optString("@type")=="inviteLinkChatTypeChannel" && !info.optBoolean("is_public")) { "El enlace debe ser de un canal privado" }
+        val id=info.optLong("chat_id").takeIf { it<0 } ?: td.call(obj("joinChatByInviteLink","invite_link" to url)).getLong("id")
+        val channel=FamilyChannel(app,user,id)
+        require(!channel.rights().first) { "Usa Crear o Recuperar como propietario" }
+        val code=fingerprint.trim().uppercase()
+        require(code.matches(Regex("[A-F0-9]{4}(-[A-F0-9]{4}){4}"))) { "Comprueba el código del propietario" }
+        var root=""
+        channel.history(0) { n,tag->
+            if(tag==ROSTER && root.isEmpty()) {
+                val packet=JSONObject(channel.read(n,tag).decodeToString())
+                val key=FamilyKeys.inspect(packet).getJSONArray("devices").getJSONObject(0).signer()
+                if(FamilyKeys.fingerprint(key)==code) {
+                    FamilyKeys.verify(packet,key)
+                    root=key
+                }
+            }
+        }
+        require(root.isNotEmpty()) { "El código no corresponde a este canal" }
+        val identity=FamilyKeys.create(user)
+        val body=json("scope" to FamilyLedger(id,root,identity).scope,"device" to identity.device(),
+            "until" to System.currentTimeMillis()+86400000L,"nonce" to randomKey().b64())
+        val request="NXREQ."+Base64.encodeToString(FamilyKeys.sign(identity,body).toString().toByteArray(),Base64.NO_WRAP or Base64.URL_SAFE)
+        channel.guard()
+        save(json("identity" to identity,"chat" to id,"root" to root,"request" to request))
+        view.value=FamilyView(user,id,fingerprint=code,request=request)
+        status.value="Envía tu solicitud al propietario"
+    }
+    suspend fun sync(reset:Boolean=false):Pair<FamilyChannel,FamilyLedger> {
+        val c=config()
+        val identity=c.getJSONObject("identity")
+        val channel=FamilyChannel(app,identity.device().user(),c.getLong("chat"))
+        val ledger=FamilyLedger(channel.chat,c.getString("root"),identity)
+        val fingerprint=FamilyKeys.fingerprint(ledger.root)
+        val scope=ledger.scope+"/"+channel.account+"/"+FamilyKeys.fingerprint(ledger.self.signer())
+        val base=FamilyView(channel.account,channel.chat,ledger.owner,fingerprint=fingerprint,request=c.optString("request"),link=c.optString("link"))
+        if(view.value.account!=account) view.value=base
+        try {
+            val rights=channel.rights()
+            check(rights.first==ledger.owner) { "Cambió el propietario del canal" }
+            val old=if(reset) emptyList() else db.load(scope)
+            val fresh=mutableListOf<Record>()
+            channel.history(old.lastOrNull()?.id ?: 0L) { id,tag->
+                if(tag==ROSTER || tag==EVENT) fresh.add(Record(id,tag,channel.read(id,tag)))
+            }
+            if(old.isEmpty() && fresh.isEmpty() && c.has("initial") && ledger.owner) {
+                val packet=c.getString("initial").bytes()
+                fresh.add(Record(channel.post(ROSTER,packet),ROSTER,packet))
+            }
+            if(reset) check(db.load(scope).all { oldRow->fresh.any { it.id==oldRow.id } }) { "Faltan registros. Se conserva el índice anterior." }
+            ledger.replay(old+fresh.sortedBy { it.id })
+            check(ledger.version>=c.optLong("version")) { "Historial de permisos incompleto" }
+            channel.guard()
+            db.persist(scope,fresh,reset)
+            c.remove("initial")
+            c.remove("request")
+            c.put("version",ledger.version)
+            save(c)
+            val list=ledger.files.values.distinctBy { it.hash }.sortedByDescending { it.meta.optLong("date") }
+            view.value=base.copy(write=rights.second,members=ledger.devices,items=list,ready=true,request="")
+            return channel to ledger
+        } catch(e:Exception) {
+            if(account==channel.account && e !is CancellationException) view.value=base
+            throw e
+        }
+    }
+    suspend fun invite(hours:Int,reusable:Boolean) {
+        val (channel,ledger)=sync()
+        require(ledger.owner)
+        val url=channel.invite(hours,reusable)
+        val c=config()
+        val links=c.optJSONArray("links") ?: JSONArray()
+        save(c.put("link",url).put("links",links.put(url)))
+        view.value=view.value.copy(link=url)
+    }
+    suspend fun revokeLinks() {
+        val (channel,ledger)=sync()
+        require(ledger.owner)
+        val c=config()
+        val links=c.getJSONArray("links")
+        while(links.length()>0) {
+            channel.revoke(links.getString(0))
+            links.remove(0)
+            save(c)
+        }
+        save(c.put("link",""))
+        view.value=view.value.copy(link="")
+    }
+    private fun parse(token:String,ledger:FamilyLedger):JSONObject {
+        require(token.startsWith("NXREQ.") && token.length<8192)
+        val packet=JSONObject(Base64.decode(token.substring(6),Base64.URL_SAFE).decodeToString())
+        val body=FamilyKeys.verify(packet,FamilyKeys.inspect(packet).device().signer())
+        require(ledger.owner && body.getString("scope")==ledger.scope &&
+            body.getLong("until") in System.currentTimeMillis()..(System.currentTimeMillis()+90000000)) { "Solicitud vencida o de otra biblioteca" }
+        return body.device()
+    }
+    suspend fun review(token:String):String {
+        val (channel,ledger)=sync()
+        val d=parse(token,ledger)
+        return channel.member(d.user())+"\n"+FamilyKeys.fingerprint(d.signer())
+    }
+    suspend fun approve(token:String) {
+        val (channel,ledger)=sync()
+        val d=parse(token,ledger)
+        channel.member(d.user())
+        val key="family-used-"+ledger.scope+FamilyKeys.fingerprint(d.signer())
+        check(store.read(key)==null && ledger.devices.none { it.signer()==d.signer() }) { "Solicitud ya utilizada" }
+        channel.post(ROSTER,ledger.access(ledger.devices+d,false))
+        store.put(key,"1")
+        sync()
+    }
+    suspend fun remove(user:Long) {
+        val (channel,ledger)=sync()
+        require(ledger.owner && user!=account && ledger.devices.any { it.user()==user })
+        channel.post(ROSTER,ledger.access(ledger.devices.filterNot { it.user()==user },true))
+        sync()
+        status.value="Claves rotadas. Retira también al integrante desde Telegram."
+    }
+    fun leave() {
+        val c=config()
+        check(c.getJSONObject("identity").device().signer()!=c.getString("root"))
+        store.remove(profile(account))
+        clear()
+    }
+}

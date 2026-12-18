@@ -1,0 +1,121 @@
+package mx.nexa
+
+import android.content.Context
+import android.database.sqlite.*
+import org.json.*
+import java.util.UUID
+
+internal const val ROSTER="NF1/access"
+internal const val EVENT="NF1/event"
+internal fun JSONObject.device()=getJSONObject("device")
+internal fun JSONObject.signer()=getString("sign")
+internal fun JSONObject.user()=getLong("user")
+internal fun JSONArray.objects()=List(length()) { getJSONObject(it) }
+
+internal class FamilyCache(ctx:Context):SQLiteOpenHelper(ctx,"family.db",null,1) {
+    override fun onCreate(db:SQLiteDatabase) {
+        db.execSQL("CREATE TABLE records(scope TEXT,id INTEGER,tag TEXT,packet BLOB,PRIMARY KEY(scope,id))")
+    }
+    override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int)=error("Versión de catálogo desconocida")
+    fun load(scope:String):List<Record> {
+        val rows=mutableListOf<Record>()
+        readableDatabase.rawQuery("SELECT id,tag,packet FROM records WHERE scope=? ORDER BY id",arrayOf(scope)).use {
+            while(it.moveToNext()) rows.add(Record(it.getLong(0),it.getString(1),it.getBlob(2)))
+        }
+        return rows
+    }
+    fun persist(scope:String,rows:List<Record>,reset:Boolean) {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            if(reset) db.execSQL("DELETE FROM records WHERE scope=?",arrayOf(scope))
+            rows.forEach {db.execSQL("INSERT OR REPLACE INTO records VALUES(?,?,?,?)",arrayOf(scope,it.id,it.tag,it.bytes))}
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+}
+internal data class Record(val id:Long,val tag:String,val bytes:ByteArray)
+internal data class SharedItem(val id:Long,val revision:Long,val author:Long,val meta:JSONObject) {
+    val uid=meta.getString("uid")
+    val hash=meta.getString("hash")
+    val trash=meta.optLong("trash")
+    val title=meta.getString("title")
+    val video=meta.getString("mime").startsWith("video/")
+}
+internal class FamilyLedger(val chat:Long,val root:String,val identity:JSONObject) {
+    val self=identity.device()
+    val owner get()=root==self.signer()
+    val scope="NF1/"+chat+"/"+FamilyKeys.fingerprint(root)
+    var version=0L
+    var roster=JSONObject()
+    var keys=JSONObject()
+    val files=linkedMapOf<String,SharedItem>()
+    val devices get()=roster.getJSONArray("devices").objects()
+    fun access(members:List<JSONObject>,rotate:Boolean):ByteArray {
+        require(owner && members.size in 1..32 && members.first().signer()==root)
+        val epoch=UUID.randomUUID().toString()
+        val ring=JSONObject(keys.toString())
+        if(rotate || ring.length()==0) ring.put(epoch,randomKey().b64())
+        val current=if(rotate || version==0L) epoch else roster.getString("key")
+        val seals=JSONObject()
+        members.forEach {
+            val key=it.signer()
+            seals.put(key,FamilyKeys.wrap(it,ring.toString().toByteArray(),"$scope/$epoch/$key"))
+        }
+        return FamilyKeys.sign(identity,json("scope" to scope,"prev" to version,"epoch" to epoch,"key" to current,
+            "devices" to JSONArray(members),"seals" to seals)).toString().toByteArray()
+    }
+    fun event(data:JSONObject):ByteArray {
+        val key=keys.getString(roster.getString("key")).bytes()
+        val public=self.signer()
+        val encrypted=FamilyKeys.cipher(key,data.toString().toByteArray(),"$scope/$version/$public")
+        return FamilyKeys.sign(identity,json("scope" to scope,"version" to version,"sign" to public,
+            "data" to encrypted.b64())).toString().toByteArray()
+    }
+    fun replay(records:List<Record>) {
+        val valid=mutableMapOf<Long,JSONObject>()
+        for(r in records) if(r.tag==ROSTER) {
+            val packet=runCatching { JSONObject(r.bytes.decodeToString()) }.getOrNull() ?: continue
+            val body=runCatching {FamilyKeys.verify(packet,root)}.getOrNull() ?: continue
+            if(body.optString("scope")!=scope) continue
+            if(body.getLong("prev")!=version) {
+                if(valid.values.any { it.getString("epoch")==body.getString("epoch") }) continue
+                error("Historial de permisos incompleto. Reconstruye el catálogo.")
+            }
+            valid[r.id]=body
+            version=r.id
+            roster=body
+        }
+        check(version>0) { "No se encontró la biblioteca. Verifica el código del propietario." }
+        val public=self.signer()
+        check(devices.any { it.signer()==public && it.user()==self.user() }) { "Dispositivo pendiente de aprobación o retirado" }
+        val box=roster.getJSONObject("seals").getString(public)
+        keys=JSONObject(FamilyKeys.unwrap(identity,box,"$scope/"+roster.getString("epoch")+"/"+public).decodeToString())
+        var active=0L
+        for(r in records) {
+            if(r.id in valid) { active=r.id;continue }
+            if(r.tag!=EVENT || active==0L) continue
+            val packet=runCatching { JSONObject(r.bytes.decodeToString()) }.getOrNull() ?: continue
+            val body=runCatching {FamilyKeys.inspect(packet)}.getOrNull() ?: continue
+            if(body.optString("scope")!=scope || body.optLong("version")!=active) continue
+            val access=valid.getValue(active)
+            val author=access.getJSONArray("devices").objects().firstOrNull { it.signer()==body.optString("sign") } ?: continue
+            if(runCatching {FamilyKeys.verify(packet,author.signer())}.isFailure) continue
+            val bytes=FamilyKeys.cipher(keys.getString(access.getString("key")).bytes(),body.getString("data").bytes(),
+                "$scope/$active/"+author.signer(),true)
+            apply(r.id,author,JSONObject(bytes.decodeToString()))
+        }
+    }
+    fun apply(id:Long,author:JSONObject,data:JSONObject) {
+        val uid=data.getString("uid")
+        val old=files[uid]
+        if(data.getString("op")=="add") {
+            if(old==null) files[uid]=SharedItem(id,id,author.user(),data)
+            return
+        }
+        if(old==null || old.revision!=data.getLong("prev") || (author.signer()!=root && author.user()!=old.author)) return
+        val trash=data.getLong("trash")
+        if(trash==0L && old.trash==0L || trash>0 && old.trash>0) return
+        files[uid]=old.copy(revision=id,meta=JSONObject(old.meta.toString()).put("trash",trash))
+    }
+}
