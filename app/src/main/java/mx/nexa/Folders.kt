@@ -127,10 +127,11 @@ fun DiscoveryButton(state:Discovery,open:()->Unit) {
 }
 
 @Composable
-fun FolderDialog(app:Drive,state:Discovery,initialWifi:Boolean,busy:Boolean,close:()->Unit,save:(Set<String>,Boolean)->Unit) {
+fun FolderDialog(app:Drive,state:Discovery,initialWifi:Boolean,busy:Boolean,close:()->Unit,setupSelection:Set<String>?=null,save:(Set<String>,Boolean)->Unit) {
     val ctx=LocalContext.current
     val owner=app.td.owner
-    val previous=remember(owner) {app.photoSelection()}
+    val setup=setupSelection!=null
+    val previous=remember(owner) {setupSelection ?: app.photoSelection()}
     var wifi by remember { mutableStateOf(initialWifi) }
     var selected by remember(owner) { mutableStateOf(previous) }
     var query by remember {mutableStateOf("")}
@@ -151,10 +152,11 @@ fun FolderDialog(app:Drive,state:Discovery,initialWifi:Boolean,busy:Boolean,clos
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal=16.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick=close) {Symbol(Mark.Back,"Cancelar")}
-                    Text("Carpetas de respaldo",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+                    Text(if(setup) "1 de 2 · Carpetas" else "Carpetas de respaldo",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+                    if(setup) TextButton(onClick=close){Text("Ahora no")}
                     IconButton(onClick={state.refresh++},enabled=!state.loading) {Symbol(Mark.Sync,"Buscar de nuevo")}
                 }
-                Text("Destino · $destination",fontSize=13.sp,maxLines=1)
+                Text(if(setup) "Selecciona las carpetas que quieres respaldar. Después elegirás el destino." else "Destino · $destination",fontSize=13.sp,maxLines=2)
                 OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(vertical=8.dp),singleLine=true,
                     shape=RoundedCornerShape(24.dp),leadingIcon={Symbol(Mark.Search)},placeholder={Text("Buscar por nombre o ruta")},
                     trailingIcon={if(query.isNotBlank()) IconButton(onClick={query=""}){Symbol(Mark.Close,"Limpiar")}})
@@ -203,9 +205,9 @@ fun FolderDialog(app:Drive,state:Discovery,initialWifi:Boolean,busy:Boolean,clos
                     Switch(wifi,{wifi=it})
                 }
                 Button(enabled=!busy && !state.loading && !state.failed && selected!=null &&
-                    (checked.isNotEmpty() || previous?.isEmpty()!=true),onClick={save(checked,wifi)},
+                    (if(setup) checked.isNotEmpty() && missing.isEmpty() else checked.isNotEmpty() || previous?.isEmpty()!=true),onClick={save(checked,wifi)},
                     modifier=Modifier.fillMaxWidth().padding(bottom=10.dp)) {
-                    Text(if(checked.isEmpty()) "Desactivar respaldo de fotos" else "Guardar selección · ${checked.size}")
+                    Text(if(setup) "Continuar · ${checked.size}" else if(checked.isEmpty()) "Desactivar respaldo de fotos" else "Guardar selección · ${checked.size}")
                 }
             }
         }

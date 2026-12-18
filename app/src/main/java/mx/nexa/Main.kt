@@ -124,6 +124,7 @@ class Main:FragmentActivity() {
                     val error by app.td.error.collectAsState()
                     val stage by app.td.stage.collectAsState()
                     val ready by app.ready.collectAsState()
+                    val setupAccount by app.setupAccount.collectAsState()
                     val pin by app.pin.collectAsState()
                     val browsing=stage=="Listo" && ready && (!pin || unlocked)
                     Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal=if(browsing) 0.dp else 18.dp)) {
@@ -135,7 +136,13 @@ class Main:FragmentActivity() {
                             stage!="Listo" -> key(stage) { Login(stage) }
                             !ready -> Recovery()
                             else -> Box(Modifier.fillMaxSize()) {
-                                Browser(pin)
+                                val external=familyLink.isNotEmpty() || incoming.isNotEmpty() || updates || shortcut>=0
+                                LaunchedEffect(setupAccount,external) {
+                                    if(setupAccount>0L && external) app.skipSetup(setupAccount)
+                                }
+                                if(setupAccount>0L && !external) {
+                                    key(setupAccount) { SetupAfterLogin(app,setupAccount) }
+                                } else Browser(pin)
                                 if(error.isNotBlank()) Snackbar(
                                     modifier=Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=76.dp),
                                     action={ TextButton(onClick={app.td.error.value=""}) {Text("Cerrar",color=MaterialTheme.colorScheme.inversePrimary)} }
@@ -635,6 +642,10 @@ class Main:FragmentActivity() {
                             }
                             Preference.Backup -> {
                                 SectionTitle("Respaldo de fotos y videos")
+                                if(!cameraEnabled && !backup) OutlinedButton(enabled=!busy,onClick={
+                                    familyLink=""
+                                    app.requestSetup()
+                                }) {Text("Configurar carpetas y destino")}
                                 Text(if(cameraEnabled) "$albumCount carpetas · Cada $interval h según Android"+(if(wifi) " · Solo Wi-Fi" else "") else "Selecciona los álbumes del teléfono para respaldarlos.",fontSize=13.sp)
                                 var kind by remember { mutableStateOf(app.secrets.read("camera-kind") ?: "all") }
                                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {

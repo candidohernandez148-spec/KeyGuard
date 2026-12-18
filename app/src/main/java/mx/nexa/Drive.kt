@@ -46,6 +46,9 @@ class Drive:Application(),coil.ImageLoaderFactory {
     private val accounts by lazy { AccountLink(secrets,td) }
     private var loginJob:Job?=null
     val ready=MutableStateFlow(false)
+    internal val setupAccount=MutableStateFlow(0L)
+    internal val settingUp=MutableStateFlow(false)
+    internal val setupMessage=MutableStateFlow("")
     val pin=MutableStateFlow(false)
     var job:Job?=null
     override fun onCreate() {
@@ -64,6 +67,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
         scope.launch {
             td.stage.collect {
                 family.clear()
+                setupAccount.value=0L
                 ready.value=false
                 if(it=="Listo") {
                     destinations.value=emptyList()
@@ -148,6 +152,12 @@ class Drive:Application(),coil.ImageLoaderFactory {
         vault.local()
         check(td.stage.value=="Listo" && td.saved==account)
         // Queue behind work already holding the vault. Do not silently drop recovery at login.
+        val marker=BackupSetup.marker(account)
+        val done=secrets.read(marker)!=null
+        val offer=BackupSetup.needed(done,secrets.read("camera")=="yes",roots().isNotEmpty(),family.exists())
+        if(!offer && !done) secrets.put(marker,"existing")
+        setupMessage.value=""
+        setupAccount.value=if(offer) account else 0L
         linking.value=false
         ready.value=true
         refreshLibrary()
@@ -267,12 +277,62 @@ class Drive:Application(),coil.ImageLoaderFactory {
             finally { exits.clear(); finding.value=false }
         }
     }
-    fun select(loc:Destination)=task("Cambiar destino") {
+    fun select(loc:Destination)=task("Cambiar destino") { changeDestination(loc) }
+
+    internal fun requestSetup() {
+        if(!ready.value || td.saved<=0 || secrets.read("camera")=="yes" || roots().isNotEmpty()) return
+        setupMessage.value=""
+        setupAccount.value=td.saved
+    }
+
+    internal fun skipSetup(account:Long) {
+        if(settingUp.value || account!=td.saved || setupAccount.value!=account) return
+        secrets.put(BackupSetup.marker(account),"skipped")
+        setupAccount.value=0L
+    }
+
+    internal fun completeSetup(account:Long,ids:Set<String>,wifi:Boolean,channel:Destination?) {
+        if(ids.isEmpty() || !settingUp.compareAndSet(false,true)) return
+        val destination=BackupSetup.target(account,channel)
+        setupMessage.value=""
+        scope.launch {
+            try {
+                fun guard() {
+                    check(ready.value && td.saved==account && setupAccount.value==account && td.stage.value=="Listo")
+                    check(canReadGallery() && secrets.read("camera")!="yes" && roots().isEmpty())
+                }
+                guard()
+                vault.runTask("Verificando destino") {
+                    guard()
+                    if(td.owner!=destination.id) {
+                        check(vault.changeDestination(destination))
+                    } else {
+                        td.verifyDestination()
+                        check(vault.sync(force=true,auto=true))
+                    }
+                    guard()
+                    check(td.owner==destination.id)
+                    secrets.put("camera-kind","all")
+                    camera(true,wifi,ids)
+                    secrets.put(BackupSetup.marker(account),"active")
+                    notice.value="Respaldo programado en "+td.location.value
+                    setupAccount.value=0L
+                }
+            } catch(e:Exception) {
+                if(e is CancellationException && e !is TimeoutCancellationException) throw e
+                setupMessage.value="No se activó el respaldo. Comprueba el acceso, el destino y la conexión."
+            } finally {settingUp.value=false}
+        }
+    }
+
+    private suspend fun Vault.changeDestination(loc:Destination):Boolean {
+        val account=td.saved
         check(secrets.read("directory").isNullOrBlank() && secrets.read("camera")!="yes") { "Desactiva antes el respaldo periódico" }
         try {
             exits.mark("ELEGIR")
             val verified=if(loc.id==td.saved) Destination(td.saved,"Mensajes guardados")
                 else withTimeout(15000) { td.channel(loc.id,loc.groupId) }
+            check(account>0 && account==td.saved && ready.value)
             exits.mark("INDICE")
             val cache=readLocal(verified.id)
             verified.groupId?.let { secrets.put("group-${td.saved}-${verified.id}",it.toString()) }
@@ -301,6 +361,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
                 else "Índice parcial. Reintenta en Recuperación con Telegram."
             pendingIndexes.value=if(ok) pendingIndexes.value-verified.id else pendingIndexes.value+verified.id
             indexResults.value=indexResults.value+(verified.id to ("${verified.name} · "+if(ok) "${entries.value.size} registros" else "Parcial"))
+            return ok
         } finally { exits.clear() }
     }
     internal fun unlink(request:ChannelDetach) {
