@@ -170,7 +170,7 @@ class Drive:Application(),coil.ImageLoaderFactory {
         val chats=if(onlyPending) all.filter {it in pendingIndexes.value} else all
         if(chats.isEmpty()) return
         fun guard() { check(td.stage.value=="Listo" && user==td.saved && active==td.owner && ready.value) }
-        fun title(chat:Long)=if(chat==user) "Mensajes guardados" else names.optString(chat,"Canal $chat")
+        fun title(chat:Long)=if(chat==user) "Mensajes guardados" else names.optString(chat.toString(),"Canal $chat")
         val results=if(onlyPending) indexResults.value.toMutableMap() else linkedMapOf<Long,String>()
         val pending=chats.toMutableSet()
         for(chat in chats) results[chat]="${title(chat)} · Pendiente"
