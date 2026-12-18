@@ -27,7 +27,7 @@ jobs:
       (vars.NEXA_DISTRIBUTION == 'enabled' || vars.NEXA_DISTRIBUTION == '') &&
       ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository) ||
-      (github.event_name == 'push' && github.event.before == 'ff3f338dce896229131a81cb8913eb83a20b8f3e') ||
+      (github.event_name == 'push' && github.event.before == 'f81b75523202ccb4c397d2b7b927c2be8efe9bb7') ||
       github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -114,6 +114,14 @@ jobs:
           args=()
           if [[ "$TAG" == v1.1.0 ]]; then
             [[ "${checksum%% *}" == 07d414ce17da9a58527789265111e323cf73b76bd08fdb706691a924ddc9642e ]]
+            # A workflow token can tag the current main revision. Verify its entire
+            # source diff against the approved build before selecting that revision.
+            if [[ "$GITHUB_EVENT_NAME" == push && "$BUILD_ID" == 50243307755 ]]; then
+              gh api "repos/$GH_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" > changes.json
+              jq -e --arg base "$SOURCE_SHA" '.merge_base_commit.sha==$base and (.files|length>0 and length<300) and all(.files[]; .filename==".github/workflows/releases.yml" or .filename==".github/workflows/android.yml")' changes.json
+              echo "Compilación verificada $SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
+              SOURCE_SHA="$GITHUB_SHA"
+            fi
             args+=(--prerelease --latest=false)
             cat > notes.md <<'NOTES'
           ## Almacenamiento compartido · Versión de prueba
