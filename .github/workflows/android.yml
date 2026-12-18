@@ -152,7 +152,7 @@ jobs:
     environment: distribution
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -235,9 +235,3 @@ jobs:
           path: |
             NexaDrive-arm64.apk
             NexaDrive-arm64.apk.sha256
-      - name: Preparar borrador de lanzamiento
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$TAG" NexaDrive-arm64.apk NexaDrive-arm64.apk.sha256 --draft --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "NexaDrive $TAG" --notes "Android ARM64"

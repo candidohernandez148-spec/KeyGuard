@@ -1,0 +1,106 @@
+name: Publicar NexaDrive
+on:
+  workflow_run:
+    workflows: [Android]
+    branches: [main]
+    types: [completed]
+  # Import the already tested 1.1.0 build on installation only.
+  push:
+    branches: [main]
+    paths: [.github/workflows/releases.yml]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Ejecución de Android aprobada en main
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: nexadrive-releases
+  cancel-in-progress: false
+jobs:
+  release:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (vars.NEXA_DISTRIBUTION == 'enabled' || vars.NEXA_DISTRIBUTION == '') &&
+      ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'push' && github.event.before == '43b885a9878465aed41fdeb47f4ba1a70349463f') ||
+      github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_ID: ${{ github.event.workflow_run.id || inputs.run_id || '50243307755' }}
+    steps:
+      - name: Comprobar procedencia y descargar solo la distribución firmada
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_ID" =~ ^[0-9]+$ ]]
+          api="repos/$GH_REPO/actions/runs/$BUILD_ID"
+          gh api "$api" > run.json
+          jq -e --arg repo "$GH_REPO" '
+            .head_repository.full_name == $repo and .head_branch == "main" and
+            .path == ".github/workflows/android.yml" and .conclusion == "success" and
+            (.event == "push" or .event == "workflow_dispatch")' run.json
+          sha=$(jq -r .head_sha run.json)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          gh api "$api/jobs" | jq -e '[.jobs[] | select(.conclusion=="success") | .name] | contains(["android","install","distribution"])'
+          artifact=$(gh api "$api/artifacts" --jq '.artifacts[] | select(.expired==false and (.name | endswith("-A34-firmado"))) | .name')
+          [[ "$artifact" =~ ^NexaDrive-(v[0-9]+\.[0-9]+\.[0-9]+)-A34-firmado$ ]]
+          tag="${BASH_REMATCH[1]}"
+          gh release list --limit 500 --json tagName > releases.json
+          if jq -e --arg t "$tag" 'any(.[]; .tagName==$t)' releases.json; then
+            echo "Ya existe $tag. Se conserva la publicación original." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh run download "$BUILD_ID" -n "$artifact" -D signed
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+      - name: Validar APK y publicar versión
+        if: env.TAG != ''
+        working-directory: signed
+        run: |
+          set -euo pipefail
+          apk=NexaDrive-arm64.apk
+          test -f "$apk" && test -f "$apk.sha256"
+          checksum=$(sha256sum "$apk")
+          [[ "$checksum" == "$(cat "$apk.sha256")" ]]
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$tools" verify --print-certs "$apk" > cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 2d4d590d9bb82d7bdcaec6cf9a4ff8b0433a0b92ca633b319b88bd52aac1aa0d' cert.txt
+          "$(dirname "$tools")/aapt" dump badging "$apk" > package.txt
+          grep "^package: name='mx.nexa.drive.android' " package.txt | grep -F "versionName='${TAG#v}'"
+          grep -F "native-code: 'arm64-v8a'" package.txt
+          args=()
+          if [[ "$TAG" == v1.1.0 ]]; then
+            [[ "${checksum%% *}" == 07d414ce17da9a58527789265111e323cf73b76bd08fdb706691a924ddc9642e ]]
+            args+=(--prerelease --latest=false)
+            cat > notes.md <<'NOTES'
+          ## Almacenamiento compartido · Versión de prueba
+          - Invita por enlace o QR y aprueba cada dispositivo.
+          - Comparte fotos y videos desde las carpetas elegidas y consulta la galería por álbum.
+          - Recupera el índice, administra accesos y restaura elementos de la papelera compartida.
+
+          En Ajustes → Almacenamiento compartido, empieza con un canal privado de prueba. Guarda la copia cifrada y su código por separado. Para subir archivos, el invitado necesita permiso de publicación en Telegram.
+
+          Se probaron identidades simuladas. Queda pendiente validar dos cuentas reales y un Samsung A34 físico.
+          NOTES
+          else
+            args+=(--generate-notes)
+            previous=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // empty')
+            if [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              [[ "$(printf '%s\n' "$previous" "$TAG" | sort -V | tail -1)" == "$TAG" ]]
+              args+=(--notes-start-tag "$previous")
+              echo "### Cambios desde $previous" > notes.md
+              gh api "repos/$GH_REPO/compare/$previous...$SOURCE_SHA" --jq '.commits[] | "- " + (.commit.message | split("\n")[0])' >> notes.md
+            else
+              echo "Actualización de NexaDrive para Android." > notes.md
+            fi
+          fi
+          printf '\n### Instalación\nDescarga **%s** para Android ARM64. El archivo .sha256 permite verificar la descarga.\n\nSHA-256: %s\n' "$apk" "${checksum%% *}" >> notes.md
+          gh release create "$TAG" "$apk" "$apk.sha256" --target "$SOURCE_SHA" --title "NexaDrive $TAG" --notes-file notes.md "${args[@]}"
+          gh release view "$TAG" --json isDraft,assets,url | jq -e 'select(.isDraft==false and ([.assets[].name] | contains(["NexaDrive-arm64.apk","NexaDrive-arm64.apk.sha256"]))) | .url' >> "$GITHUB_STEP_SUMMARY"
