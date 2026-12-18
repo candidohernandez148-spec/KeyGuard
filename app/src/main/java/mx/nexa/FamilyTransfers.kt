@@ -173,7 +173,7 @@ internal suspend fun FamilyLibrary.migrate(rows:List<Entry>) {
             val file=File.createTempFile("import-",".bin",File(app.cacheDir,"view").apply {mkdirs()})
             try {
                 app.vault.photoPreview(e,file,channel.chat)
-                publish(Uri.fromFile(file),e.name,e.mime,e.folder,e.date,e.size,e.hash,e.meta.optString("thumb").takeIf {it.isNotEmpty()}) {
+                publish(Uri.fromFile(file),e.name,e.mime,e.folder,e.date,e.size,e.hash,app.vault.thumbnail(e)?.b64()) {
                     check(app.td.owner==channel.chat)
                 }
             } finally { file.delete() }

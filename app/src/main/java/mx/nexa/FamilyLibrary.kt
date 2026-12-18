@@ -228,6 +228,28 @@ internal class FamilyLibrary(val app:Drive) {
         sync()
         status.value="Claves rotadas. Retira también al integrante desde Telegram."
     }
+    fun parked()=store.keys("family-v1-$account/saved/").mapNotNull {it.substringAfterLast('/').toLongOrNull()}
+    fun park() {
+        val c=config()
+        val chat=c.getLong("chat")
+        require(c.getJSONObject("identity").device().signer()==c.getString("root"))
+        require(view.value.account==account && view.value.chat==chat)
+        androidx.work.WorkManager.getInstance(app).cancelUniqueWork("family-folders-$account-$chat")
+        store.remove("family-folders-$account-$chat")
+        store.put(profile(account)+"/saved/"+chat,c.toString())
+        store.remove(profile(account))
+        clear()
+    }
+    suspend fun reopen(chat:Long) {
+        val user=account
+        require(!exists() && chat in parked())
+        val slot=profile(user)+"/saved/"+chat
+        val c=JSONObject(requireNotNull(store.read(slot)))
+        check(c.getLong("chat")==chat && FamilyChannel(app,user,chat).rights().first)
+        save(c)
+        sync()
+        store.remove(slot)
+    }
     fun leave() {
         val c=config()
         check(c.getJSONObject("identity").device().signer()!=c.getString("root"))

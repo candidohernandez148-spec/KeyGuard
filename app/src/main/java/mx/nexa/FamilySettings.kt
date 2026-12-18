@@ -53,6 +53,9 @@ internal fun FamilySettings(app:Drive,incoming:String,open:()->Unit) {
     if(!configured) {
         Text("Una galería para todos",style=MaterialTheme.typography.titleLarge)
         Text("Los miembros actuales y futuros podrán ver y descargar todo lo que respaldes aquí. Tus carpetas se activan por separado.")
+        service.parked().forEach {chat->
+            OutlinedButton(enabled=!busy,onClick={service.launch {reopen(chat)}}) {Text("Volver al canal "+chat)}
+        }
         if(app.td.owner<0) OutlinedButton(enabled=!busy,onClick={
             ask("Crear en «"+app.td.location.value+"». El historial personal seguirá separado. Usa primero un canal de prueba.") {
                 service.launch {create()}
@@ -80,6 +83,11 @@ internal fun FamilySettings(app:Drive,incoming:String,open:()->Unit) {
     Row(verticalAlignment=Alignment.CenterVertically) {
         Text("Canal "+state.chat,Modifier.weight(1f))
         IconButton(enabled=!busy,onClick={service.launch {sync()}}){Symbol(Mark.Sync,"Actualizar permisos")}
+    }
+    if(state.owner && state.account==user) {
+        TextButton(enabled=!busy,onClick={ask("Se detendrán los respaldos compartidos. La identidad quedará cifrada en este equipo para volver al canal. Guarda antes una copia de recuperación.") { service.launch {park()} }}) {
+            Text("Cambiar de biblioteca")
+        }
     }
     if(!state.ready) {
         if(state.request.isNotBlank() && state.account==user) {

@@ -321,7 +321,10 @@ class Drive:Application(),coil.ImageLoaderFactory {
             if(forget) secrets.remove("family-v1-$user")
             family.clear()
         }
-        if(forget && td.saved>0) accounts.forget(td.saved)
+        if(forget && td.saved>0) {
+            secrets.keys("family-v1-"+td.saved+"/saved/").forEach {secrets.remove(it)}
+            accounts.forget(td.saved)
+        }
         search?.cancelAndJoin()
         notice.value=""
         stop()
