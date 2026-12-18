@@ -54,7 +54,7 @@ fun Drive.watchPhotos() {
         .addContentUriTrigger(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,true)
         .setTriggerContentUpdateDelay(20,TimeUnit.SECONDS)
         .setTriggerContentMaxDelay(2,TimeUnit.MINUTES)
-        .setRequiredNetworkType(if(secrets.read("wifi")!="no") NetworkType.UNMETERED else NetworkType.CONNECTED)
+        .setRequiredNetworkType(if(secrets.read("wifi")!="no" || secrets.read("save-data")=="yes") NetworkType.UNMETERED else NetworkType.CONNECTED)
         .setRequiresCharging(secrets.read("charging")=="yes").setRequiresBatteryNotLow(true).build()
     val work=OneTimeWorkRequestBuilder<CameraWorker>().setConstraints(constraints)
         .setInputData(workDataOf("owner" to td.owner,"watch" to true)).addTag("files").build()

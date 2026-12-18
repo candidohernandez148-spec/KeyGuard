@@ -131,7 +131,7 @@ class IndexBackupWorker(ctx:Context,p:WorkerParameters):CoroutineWorker(ctx,p) {
             v.runTask("Copia del índice") {
                 check(v.sync(force=true,auto=true))
                 if(v.entries.value.isNotEmpty() && app.secrets.read("auto-index")=="yes" &&
-                    (v.store.read(v.scopeName("dirty"))!=null || v.store.read(v.scopeName("snapshot-at"))==null)) v.snapshot()
+                    (v.store.read(v.scopeName("dirty"))!=null || v.store.read(v.scopeName("snapshot-at"))==null)) v.incrementalSnapshot()
             }
             Result.success()
         } catch(e:Exception) {

@@ -103,6 +103,9 @@ class Main:FragmentActivity() {
             }
             MaterialTheme(
                 colorScheme=scheme.copy(background=canvas,surface=canvas,primary=color,
+                    surfaceContainer=if(mode==3) Color.Black else scheme.surfaceContainer,
+                    surfaceContainerLow=if(mode==3) Color.Black else scheme.surfaceContainerLow,
+                    surfaceContainerHigh=if(mode==3) Color.Black else scheme.surfaceContainerHigh,
                     onPrimary=if(accent==0) scheme.onPrimary else if(dark) Color(0xff15212a) else Color.White,
                     primaryContainer=if(accent==0) scheme.primaryContainer else androidx.compose.ui.graphics.lerp(canvas,color,.16f),
                     onPrimaryContainer=if(accent==0) scheme.onPrimaryContainer else color),
@@ -483,7 +486,7 @@ class Main:FragmentActivity() {
                             items(uploads,key={it.token}) { row ->
                                 val active=row.state?.isFinished==false
                                 val same=row.owner==app.td.owner
-                                val status=when(row.state) {
+                                val status=if(row.held) { if(row.state==WorkInfo.State.RUNNING) "Pausa al terminar el bloque" else "En pausa" } else when(row.state) {
                                     WorkInfo.State.RUNNING -> "En proceso"
                                     WorkInfo.State.ENQUEUED -> if(row.attempt>0) "Reintento pendiente" else "En cola"
                                     WorkInfo.State.BLOCKED -> "En espera"
@@ -493,10 +496,17 @@ class Main:FragmentActivity() {
                                 Column(Modifier.fillMaxWidth().padding(vertical=8.dp)) {
                                     Text(row.label,maxLines=2,fontWeight=FontWeight.Medium)
                                     Text(if(same) status else "Selecciona el destino original",fontSize=13.sp)
-                                    Row {
-                                        if(android.os.Build.VERSION.SDK_INT>=31 && same && row.state==WorkInfo.State.ENQUEUED)
+                                    if(row.issue.isNotBlank()) Text(row.issue,fontSize=12.sp,color=MaterialTheme.colorScheme.error)
+                                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                                        if(same && row.state==WorkInfo.State.ENQUEUED && !row.held)
                                             TextButton(onClick={app.act {app.uploads.enqueue(row.token,true)}}){Text("Priorizar")}
-                                        if(active) TextButton(onClick={app.uploads.cancel(row.token)}) { Text("Cancelar") }
+                                        if(row.held) {
+                                            TextButton(enabled=same && row.state!=WorkInfo.State.RUNNING,onClick={app.act {app.uploads.resume(row.token)}}){Text("Reanudar")}
+                                            if(!active) TextButton(onClick={app.act {app.uploads.forget(row.token)}}){Text("Quitar de la lista")}
+                                        } else if(active) {
+                                            TextButton(enabled=same,onClick={app.act {app.uploads.hold(row.token)}}){Text("Pausar")}
+                                            TextButton(onClick={app.uploads.cancel(row.token)}) { Text("Cancelar") }
+                                        }
                                         else {
                                             TextButton(enabled=same,onClick={app.act { app.uploads.enqueue(row.token) }}) { Text("Reintentar") }
                                             TextButton(onClick={app.act { app.uploads.forget(row.token) }}) { Text("Quitar de la lista") }
@@ -526,6 +536,12 @@ class Main:FragmentActivity() {
                                 TextButton(onClick={accent=n;getSharedPreferences("appearance",0).edit().putInt("accent",n).apply()}){Text(if(accent==n) "✓ $name" else name)}
                             }
                         }
+                        var autoplay by remember { mutableStateOf(app.secrets.read("autoplay")=="yes") }
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text("Reproducir videos sin sonido al abrirlos",Modifier.weight(1f))
+                            Switch(autoplay,{autoplay=it;app.secrets.put("autoplay",if(it) "yes" else "no")})
+                        }
+                        SectionTitle("Documentos y widgets")
                         ScanButton(app)
                         TextButton(onClick={app.widget(null)}){Text("Quitar foto del widget")}
                         SectionTitle("Papelera de Telegram")
@@ -536,7 +552,7 @@ class Main:FragmentActivity() {
                         }
                         Text("Solo para nuevas eliminaciones. Los originales del teléfono se conservan.",fontSize=13.sp)
                         SectionTitle("Frecuencia de respaldo")
-                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             for(hours in listOf(1,6,12,24)) FilterChip(interval==hours,{
                                 app.secrets.put("interval",hours.toString());interval=hours
                                 if(cameraEnabled) app.camera(true,wifi)
@@ -651,7 +667,7 @@ class Main:FragmentActivity() {
                         OutlinedButton(enabled=!busy,onClick={app.refreshLibrary()}) {Text("Recuperar todos los índices")}
                         OutlinedButton(onClick={if(show) show=false else verify {show=true}}) { Text(if(show) "Ocultar clave" else "Ver clave de recuperación") }
                         if(show) SelectionContainer { Text(app.secrets.read("key").orEmpty()) }
-                        Text("NexaDrive 0.9.2 · Android ARM64",style=MaterialTheme.typography.bodySmall)
+                        Text("NexaDrive 1.0.0 · Android ARM64",style=MaterialTheme.typography.bodySmall)
                         TextButton(enabled=!busy,onClick={forget=false;logout=true}){Text("Cerrar sesión")}
                     }
                 }

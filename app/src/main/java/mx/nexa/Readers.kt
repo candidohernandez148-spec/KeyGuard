@@ -37,6 +37,7 @@ fun StreamVideo(vault:Vault,entry:Entry) {
     var failed by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
+    var muted by remember(entry.id) { mutableStateOf(vault.store.read("autoplay")=="yes") }
     var position by remember { mutableFloatStateOf(0f) }
     var speed by remember { mutableFloatStateOf(1f) }
     val marker="play-"+entry.uid
@@ -53,6 +54,9 @@ fun StreamVideo(vault:Vault,entry:Entry) {
             position=(vault.store.read(marker)?.toIntOrNull() ?: 0).coerceIn(0,duration).toFloat()
             if(position>0) it.seekTo(position.toInt())
             if(it.videoHeight>0) aspect=it.videoWidth.toFloat()/it.videoHeight
+            if(muted && life?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true) {
+                it.setVolume(0f,0f);it.start();playing=true
+            }
         }
         player.setOnCompletionListener { playing=false;position=0f;it.seekTo(0) }
         player.setOnErrorListener { _,_,_->failed=true;ready=false;playing=false;true }
@@ -90,6 +94,11 @@ fun StreamVideo(vault:Vault,entry:Entry) {
                 TextButton(onClick={if(playing) player.pause() else player.start();playing=!playing}) {
                     Text(if(playing) "Pausa" else "Reproducir",color=androidx.compose.ui.graphics.Color.White)
                 }
+                TextButton(onClick={
+                    muted=!muted
+                    val level=if(muted) 0f else 1f
+                    player.setVolume(level,level)
+                }) { Text(if(muted) "Sonido" else "Silenciar",color=androidx.compose.ui.graphics.Color.White) }
                 TextButton(enabled=playing,onClick={
                     val desired=when(speed){1f->1.25f;1.25f->1.5f;1.5f->2f;else->1f}
                     runCatching { player.playbackParams=player.playbackParams.setSpeed(desired);speed=desired }

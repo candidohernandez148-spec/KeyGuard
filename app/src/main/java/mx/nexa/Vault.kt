@@ -108,6 +108,9 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         try {
             block()
             progress.value="$label · Completado"
+        } catch(e:TransferPaused) {
+            progress.value="Transferencia en pausa"
+            throw e
         } catch(e:Throwable) {
             progress.value="$label · Interrumpido"
             if(e !is CancellationException) runCatching {
@@ -118,11 +121,13 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
                 store.put(k,rows.toString())
             }
             throw e
-        } finally { paused.value=false;busy.value=false;meter.value=null }
+        } finally { individualPause=null;paused.value=false;busy.value=false;meter.value=null }
     }
-    private suspend fun checkpoint() {
+    internal var individualPause:(()->Boolean)?=null
+    internal suspend fun checkpoint() {
         currentCoroutineContext().ensureActive()
         paused.first { !it }
+        if(individualPause?.invoke()==true) throw TransferPaused()
     }
     suspend fun sync(force:Boolean=false,auto:Boolean=false):Boolean {
         val account=td.saved
@@ -176,10 +181,11 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
             val id=msg.getLong("id")
             check(msg.optLong("chat_id",chat)==chat)
             val c=msg.optJSONObject("content") ?: run { skipped++;return@visit }
-            if(!foundSnapshot && full && c.optJSONObject("caption")?.optString("text")=="NX1/backup2") {
+            val caption=c.optJSONObject("caption")?.optString("text").orEmpty()
+            if(!foundSnapshot && full && (caption=="NX1/backup2" || caption==DELTA)) {
                 foundSnapshot=true
                 try {
-                    val tag="NX1/backup2"
+                    val tag=caption
                     val bytes=Reliability.read { td.read(msg,tag) }
                     covers=JSONObject(Engine.transform(secret,bytes,tag.toByteArray(),true).decodeToString()).optJSONObject("covers")
                 } catch(cancel:CancellationException) {throw cancel}
@@ -537,21 +543,32 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
         val start=android.os.SystemClock.elapsedRealtime()
         var count=0L
         // Each completed part is a standalone authenticated checkpoint, not a plaintext export.
-        for(i in 0 until e.parts.length()) {
+        var first=0
+        while(first<e.parts.length()) {
             checkpoint()
-            val part=File(folder,i.toString())
-            val aad=Rules.part(e.uid,i).toByteArray()
-            val existing=if(part.exists()) runCatching {Engine.transform(secret,part.readBytes(),aad,true)}.getOrNull() else null
-            val bytes=existing ?: block(e,i,false)
-            if(existing==null) {
-                val tmp=File(folder,"pending")
-                tmp.writeBytes(Engine.transform(secret,bytes,aad,false))
-                check(tmp.renameTo(part)) { "No se pudo guardar el bloque temporal" }
+            val end=minOf(first+blocks.lanes,e.parts.length())
+            coroutineScope {
+                val jobs=(first until end).map { i-> async { runCatching {
+                    val part=File(folder,i.toString())
+                    val aad=Rules.part(e.uid,i).toByteArray()
+                    val existing=if(part.exists()) runCatching {Engine.transform(secret,part.readBytes(),aad,true)}.getOrNull() else null
+                    val bytes=existing ?: block(e,i,false)
+                    if(existing==null) {
+                        val tmp=File(folder,"pending-$i")
+                        tmp.writeBytes(Engine.transform(secret,bytes,aad,false))
+                        check(tmp.renameTo(part)) { "No se pudo guardar el bloque temporal" }
+                    }
+                    bytes
+                } } }
+                for(job in jobs) {
+                    val bytes=job.await().getOrThrow()
+                    digest.update(bytes)
+                    count+=bytes.size
+                    tick(e.name,count,e.size,start)
+                    first++
+                    progress.value="Descarga · $first de ${e.parts.length()}"
+                }
             }
-            digest.update(bytes)
-            count+=bytes.size
-            tick(e.name,count,e.size,start)
-            progress.value="Descarga · ${i+1} de ${e.parts.length()}"
         }
         check(count==e.size && digest.digest().b64()==e.hash) { "Fallo de integridad SHA-256" }
         checkpoint()

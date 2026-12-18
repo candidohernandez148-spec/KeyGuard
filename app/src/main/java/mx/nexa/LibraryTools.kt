@@ -102,7 +102,7 @@ suspend fun Vault.resumeCopies() {
     report.value="Restauración completa · ${plan.length()} archivos"
 }
 
-private val options=listOf("interval","backup-hour","backup-minute","charging","wifi","limit-cache","limit-mobile","lanes","dedup","trash-days","reconnect","limit-all","timeout")
+private val options=listOf("autoplay","save-data","camera-kind","interval","backup-hour","backup-minute","charging","wifi","limit-cache","limit-mobile","lanes","dedup","trash-days","reconnect","limit-all","timeout")
 fun Vault.settings(uri:Uri,restore:Boolean) {
     val key=requireNotNull(store.read("key")).bytes()
     val aad="NexaDrive/settings/1".toByteArray()

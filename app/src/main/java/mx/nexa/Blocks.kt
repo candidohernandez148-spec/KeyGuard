@@ -11,7 +11,7 @@ import java.io.IOException
 class Blocks(val context:Context,val store:Secure) {
     private val folder=File(context.cacheDir,"nx-blocks")
     val metered get()=context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
-    private var slowUntil=0L
+    @Volatile private var slowUntil=0L
     val lanes get()=if(android.os.SystemClock.elapsedRealtime()<slowUntil || store.read("lanes")=="1") 1 else TransferTools.lanes(metered,(Runtime.getRuntime().maxMemory()/1048576).toInt())
     fun size()=folder.listFiles()?.sumOf { it.length() } ?: 0L
     @Synchronized fun trim(limit:Long=0) {
@@ -30,7 +30,8 @@ class Blocks(val context:Context,val store:Secure) {
         val cap=(store.read("limit-cache")?.toLongOrNull() ?: 128L)*1048576
         if(cap<data.size) return
         folder.mkdirs()
-        trim(cap-data.size)
+        trim(minOf(cap-data.size,(folder.usableSpace-67108864L).coerceAtLeast(0L)))
+        if(folder.usableSpace<67108864L+data.size) return
         val temp=File.createTempFile("nx-",".part",folder)
         try { temp.writeBytes(data);temp.renameTo(file) } finally { temp.delete() }
     }

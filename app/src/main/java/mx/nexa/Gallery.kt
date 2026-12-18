@@ -62,6 +62,7 @@ internal data class Tile(val local:LocalMedia?,val cloud:Entry?) {
 @Composable
 private fun PhotoTile(tile:Tile,app:Drive,selected:Boolean,click:()->Unit,hold:()->Unit,cover:Boolean=false,star:Boolean=false,selecting:Boolean=false,status:String="") {
     val context=LocalContext.current
+    val haptic=androidx.compose.ui.platform.LocalHapticFeedback.current
     val bytes by produceState<ByteArray?>(null,tile.key,tile.cloud?.uid) {
         if(tile.local==null && tile.cloud!=null) value=withContext(Dispatchers.IO) { app.vault.thumbnail(tile.cloud) }
     }
@@ -77,7 +78,7 @@ private fun PhotoTile(tile:Tile,app:Drive,selected:Boolean,click:()->Unit,hold:(
     val shape=RoundedCornerShape(if(cover) 15.dp else 3.dp+inset)
     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(shape)
         .background(if(selected) colors.primaryContainer else colors.surfaceVariant)
-        .combinedClickable(onClick=click,onLongClick=hold)
+        .combinedClickable(onClick=click,onLongClick={ haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress);hold() })
         .semantics { if(selected) stateDescription="Seleccionada" }) {
         if(hasPreview) AsyncImage(request,tile.name,
             Modifier.fillMaxSize().padding(inset).clip(shape),contentScale=ContentScale.Crop)
@@ -129,6 +130,7 @@ fun Player(uri:Uri,mark:String) {
     val storage=(context.applicationContext as Drive).secrets
     val player=remember(uri) { ExoPlayer.Builder(context).build().apply {
         setMediaItem(MediaItem.fromUri(uri))
+        if(storage.read("autoplay")=="yes") { volume=0f;playWhenReady=true }
         seekTo(storage.read("play-$mark")?.toLongOrNull() ?: 0L)
         prepare()
     } }
@@ -143,7 +145,14 @@ fun Player(uri:Uri,mark:String) {
             player.release()
         }
     }
-    AndroidView(factory={ PlayerView(it).apply { this.player=player } },modifier=Modifier.fillMaxSize())
+    var muted by remember(player) {mutableStateOf(player.volume==0f)}
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(factory={ PlayerView(it).apply { this.player=player } },modifier=Modifier.fillMaxSize())
+        TextButton(onClick={muted=!muted;player.volume=if(muted) 0f else 1f},
+            modifier=Modifier.align(Alignment.TopEnd).padding(8.dp).background(Color.Black.copy(alpha=.6f),CircleShape)) {
+            Text(if(muted) "Activar sonido" else "Silenciar",color=Color.White)
+        }
+    }
 }
 
 @Composable
@@ -206,12 +215,19 @@ private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit
     var shift by remember { mutableStateOf(Offset.Zero) }
     val date=if(tile.date>0) Instant.ofEpochMilli(tile.date).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("d MMM yyyy  ·  HH:mm",Locale.forLanguageTag("es-MX"))) else "Sin fecha"
+    val scale=remember { androidx.compose.animation.core.Animatable(if(tile.video) 1f else .96f) }
+    var closing by remember { mutableStateOf(false) }
+    val latestClose by rememberUpdatedState(close)
+    LaunchedEffect(closing) {
+        if(closing) { scale.animateTo(.93f,tween(125));latestClose() }
+        else scale.animateTo(1f,tween(175))
+    }
     val chrome=!immersive || info || failure!=null || tile.video
     val backdrop=if(chrome) androidx.compose.ui.graphics.lerp(Color.Black,MaterialTheme.colorScheme.primary,.13f) else Color.Black
     Column(Modifier.fillMaxSize().background(backdrop).safeDrawingPadding()) {
         if(editingPhoto && uri!=null) PhotoEdit(requireNotNull(uri)){editingPhoto=false}
         if(chrome) Row(verticalAlignment=Alignment.CenterVertically) {
-            IconButton(onClick=close){ Symbol(Mark.Back,"Volver",tint=Color.White) }
+            IconButton(onClick={closing=true}){ Symbol(Mark.Back,"Volver",tint=Color.White) }
             Text(date,Modifier.weight(1f),maxLines=1,color=Color.White,fontSize=15.sp)
             tile.cloud?.let { e->
                 IconButton(enabled=!locked && e.trashed==0L,onClick={app.task("Favorito"){star(e)}}) {
@@ -220,7 +236,8 @@ private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit
             }
             IconButton(onClick={info=!info}) { Symbol(Mark.Info,"Detalles",tint=Color.White) }
         }
-        Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center) {
+        Box(Modifier.fillMaxWidth().weight(1f).graphicsLayer {scaleX=scale.value;scaleY=scale.value},
+            contentAlignment=Alignment.Center) {
             val source=uri
             if(!ready && failure==null && !tile.video && preview!=null) {
                 val small=remember(preview) { ImageRequest.Builder(context).data(preview).size(320)
@@ -273,7 +290,7 @@ private fun PhotoContent(app:Drive,tile:Tile,previous:(()->Unit)?,next:(()->Unit
                                 }
                             } else last=0L
                             if(!pinch && kotlin.math.abs(swipe.y)>size.height*.14f && kotlin.math.abs(swipe.y)>kotlin.math.abs(swipe.x)) {
-                                if(swipe.y<0) info=true else if(info) info=false else if(immersive) immersive=false else close()
+                                if(swipe.y<0) info=true else if(info) info=false else if(immersive) immersive=false else closing=true
                             }
                             if(!pinch && kotlin.math.abs(swipe.x)>size.width*.18f && kotlin.math.abs(swipe.x)>kotlin.math.abs(swipe.y)) {
                                 if(swipe.x<0) goNext?.invoke() else goBack?.invoke()
@@ -537,6 +554,9 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             }
         }
     }
+    val memories=remember(visible,section,today) {
+        if(section!="Recuerdos") emptyList() else visible.distinctBy { Instant.ofEpochMilli(it.date).atZone(zone).year }
+    }
     val albumList=collections && section==home && album.isEmpty()
     fun reset() { album="";section=home;privateOpen=false;query="";sizeFilter=0;chosen=emptySet() }
     fun up() { if('/' in album) album=album.substringBeforeLast('/') else reset() }
@@ -675,6 +695,20 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                 }
             }
         }
+        if(memories.isNotEmpty() && selected.isEmpty() && query.isBlank() && sizeFilter==0) {
+            androidx.compose.foundation.lazy.LazyRow(contentPadding=PaddingValues(horizontal=12.dp),
+                horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                items(memories.size) { i->
+                    val t=memories[i]
+                    Box(Modifier.size(110.dp)) {
+                        PhotoTile(t,app,false,{viewer=t},{viewer=t},cover=true)
+                        Text(Instant.ofEpochMilli(t.date).atZone(zone).year.toString(),
+                            Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.Black.copy(alpha=.62f),CircleShape)
+                                .padding(horizontal=8.dp,vertical=2.dp),color=Color.White,fontSize=13.sp)
+                    }
+                }
+            }
+        }
         if(albumList) {
             val albums=remember(tiles){tiles.groupBy { it.album.substringBefore('/').ifEmpty { it.album } }.toList()}
             LazyVerticalGrid(GridCells.Adaptive(132.dp),modifier=Modifier.testTag(if(albums.isEmpty()) "album-empty" else "album-grid"),state=state,contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
@@ -747,8 +781,14 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             LazyVerticalGrid(GridCells.Fixed(columns),state=state,modifier=zoomGrid.then(drag).fillMaxSize(),
                 contentPadding=PaddingValues(start=3.dp,end=3.dp,bottom=16.dp),horizontalArrangement=Arrangement.spacedBy(3.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                 if(tiles.isEmpty() && (combinedResult==null || !scanned || (query.isNotBlank() && terms.isEmpty() && visible.isNotEmpty()))) item(span={GridItemSpan(maxLineSpan)}) {
-                    Box(Modifier.fillMaxWidth().height(160.dp),contentAlignment=Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(26.dp),strokeWidth=2.dp)
+                    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                        repeat(3) {
+                            Row(horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+                                repeat(columns) {
+                                    Box(Modifier.weight(1f).aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant,RoundedCornerShape(4.dp)))
+                                }
+                            }
+                        }
                     }
                 } else if(tiles.isEmpty()) item(span={GridItemSpan(maxLineSpan)}) {
                     Column(Modifier.fillMaxWidth().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
@@ -845,6 +885,15 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
     viewer?.let { tile ->
         val pos=remember(tiles,tile.key) { tiles.indexOfFirst { it.key==tile.key } }
         val following=if(slides) tiles.asSequence().drop(pos+1).firstOrNull { !it.video } else tiles.getOrNull(pos+1)
+        LaunchedEffect(tile.key,following?.key,section) {
+            val next=following ?: return@LaunchedEffect
+            if(section=="Privada" || next.video || next.cloud?.privateItem==true) return@LaunchedEffect
+            delay(350)
+            val src=next.local?.uri ?: withContext(Dispatchers.IO) {next.cloud?.let { app.vault.thumbnail(it) }}
+            if(src!=null) coil.Coil.imageLoader(context).execute(ImageRequest.Builder(context).data(src)
+                .size(if(next.local!=null && Runtime.getRuntime().maxMemory()>=256L*1048576) 2048 else 320)
+                .diskCachePolicy(CachePolicy.DISABLED).build())
+        }
         Viewer(app,tile,
             if(pos>0) ({ viewer=tiles[pos-1] }) else null,
             if(pos>=0 && following!=null) ({ viewer=following }) else null,

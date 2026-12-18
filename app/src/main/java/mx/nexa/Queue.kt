@@ -7,7 +7,9 @@ import kotlinx.coroutines.flow.*
 import org.json.JSONObject
 import java.security.MessageDigest
 
-data class UploadRow(val token:String,val label:String,val owner:Long,val state:WorkInfo.State?,val attempt:Int,val stamp:String="")
+data class UploadRow(val token:String,val label:String,val owner:Long,val state:WorkInfo.State?,val attempt:Int,val stamp:String="",val held:Boolean=false,val issue:String="")
+
+class TransferPaused:Exception()
 
 class Queue(private val app:Drive) {
     private val manager=WorkManager.getInstance(app)
@@ -28,7 +30,7 @@ class Queue(private val app:Drive) {
                 val data=JSONObject(raw)
                 val info=byToken[token]
                 UploadRow(token,(if(data.has("download")) "↓ " else "↑ ")+data.optString("name","Archivo"),data.getLong("owner"),info?.state,
-                    info?.runAttemptCount ?: 0,data.optString("source"))
+                    info?.runAttemptCount ?: 0,data.optString("source"),held(token),storage.read("failure-$token").orEmpty())
             }.sortedBy { it.state!=WorkInfo.State.RUNNING }
         }.collect { rows.value=it }
     }
@@ -54,25 +56,51 @@ class Queue(private val app:Drive) {
         enqueue(token)
     }
 
-    fun enqueue(token:String,priority:Boolean=false) {
+    fun held(token:String)=storage.read("paused-$token")=="yes"
+    fun hold(token:String) {
+        if(storage.read(token)==null) return
+        storage.put("paused-$token","yes")
+        changed()
+    }
+    fun resume(token:String) {
+        storage.remove("paused-$token")
+        enqueue(token,restart=true)
+    }
+    fun recordFailure(token:String,cause:Exception) {
+        val advice=when(cause) {
+            is SecurityException->"Comprueba los permisos y la clave de recuperación."
+            is MessageMissing->"Falta un mensaje. Sincroniza y revisa la copia."
+            is TelegramFailure->if(cause.code==429) "Espera el plazo indicado por Telegram." else "Telegram (${cause.code}). Revisa el destino."
+            is java.io.IOException->"Revisa la conexión y el espacio disponible."
+            else->"Comprueba el archivo y el destino antes de reintentar."
+        }
+        storage.put("failure-$token",advice)
+        changed()
+    }
+    fun enqueue(token:String,priority:Boolean=false,restart:Boolean=false) {
         val row=JSONObject(requireNotNull(storage.read(token)))
         check(row.getLong("owner")==app.td.owner) { "Vuelve al destino original para reintentar." }
+        if(held(token)) return
+        storage.remove("failure-$token")
+        val network=if(storage.read("save-data")=="yes") NetworkType.UNMETERED else NetworkType.CONNECTED
         val work=OneTimeWorkRequestBuilder<Upload>()
             .setInputData(workDataOf("task" to token))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
             .addTag("uploads").addTag(token).build()
-        if(priority && android.os.Build.VERSION.SDK_INT>=31) {
+        if(priority) {
             val urgent=OneTimeWorkRequestBuilder<Upload>().setInputData(workDataOf("task" to token))
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .addTag("uploads").addTag(token).build()
             manager.enqueueUniqueWork(token,ExistingWorkPolicy.REPLACE,urgent)
-        } else manager.enqueueUniqueWork(token,ExistingWorkPolicy.KEEP,work)
+        } else manager.enqueueUniqueWork(token,if(restart) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,work)
         changed()
     }
     fun cancel(token:String) { manager.cancelUniqueWork(token) }
     fun changed() { changes.update { it+1 } }
     fun forget(token:String) {
+        storage.remove("paused-$token")
+        storage.remove("failure-$token")
         storage.remove(token)
         if(token.matches(Regex("work-[a-f0-9-]{36}"))) app.cacheDir.resolve(token).deleteRecursively()
         changed()

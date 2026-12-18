@@ -265,6 +265,37 @@ class TransferIntegrationTest {
                 Assert.assertEquals(adaptive.parts.toString(),archived.parts.toString())
                 other.edit(archived,archived=false)
                 Assert.assertFalse(other.entries.value.single().archived)
+                val initial=files.size
+                other.incrementalSnapshot()
+                val older=files.keys.maxOrNull()!!
+                Assert.assertEquals(initial+2,files.size)
+                other.incrementalSnapshot()
+                Assert.assertEquals(initial+3,files.size)
+                Assert.assertEquals(2,other.versions().count {it.incremental})
+                other.save(emptyList())
+                other.fromSnapshot(older)
+                val restored=other.entries.value.single()
+                Assert.assertEquals(adaptive.hash,restored.hash)
+                val pausedOutput=File(root,"paused-download")
+                val pausedToken="work-"+UUID.randomUUID()
+                try {
+                    var checks=0
+                    val pausedResult=runCatching {
+                        other.runTask("Descarga") {
+                            other.individualPause={++checks>1}
+                            other.download(restored,Uri.fromFile(pausedOutput),pausedToken)
+                        }
+                    }
+                    Assert.assertTrue(pausedResult.exceptionOrNull() is TransferPaused)
+                    Assert.assertFalse(pausedOutput.exists())
+                    Assert.assertFalse(other.busy.value)
+                    Assert.assertNull(other.individualPause)
+                    val firstPart=restored.parts.getLong(0)
+                    val readCount=reads.getValue(firstPart)
+                    other.runTask("Continuar") { other.download(restored,Uri.fromFile(pausedOutput),pausedToken) }
+                    Assert.assertEquals(readCount,reads.getValue(firstPart))
+                    Assert.assertEquals(adaptive.hash,isolated.hashLocal(Uri.fromFile(pausedOutput)))
+                } finally {File(app.cacheDir,pausedToken).deleteRecursively()}
                 other.save(emptyList())
             }
         } finally {

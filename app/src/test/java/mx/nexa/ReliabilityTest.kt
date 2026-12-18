@@ -6,6 +6,27 @@ import kotlinx.coroutines.*
 import java.io.IOException
 
 class ReliabilityTest {
+    @Test fun largeLibraryScanAndSearch()=runBlocking {
+        for(n in listOf(10000,50000)) {
+            val catalog=FolderCatalog()
+            var matches=0
+            var count=0
+            val complete=Reliability.scan<Long>({ cursor->
+                val top=if(cursor==0L) n.toLong() else cursor-1
+                if(top<1) emptyList() else (top downTo maxOf(1L,top-99)).toList()
+            },{it},{}) {id->
+                val name=if(id%10==0L) "Cancún" else "Cámara"
+                catalog.add("external_primary","DCIM/$name","bucket",name,"image/jpeg",4096)
+                if(PhotoLabels.match("cancun",PhotoLabels.normalize("$name Foto$id"))) matches++
+                count++
+            }
+            assertTrue(complete)
+            assertEquals(n,count)
+            assertEquals(n/10,matches)
+            assertEquals(n,catalog.rows().sumOf { it.photos })
+        }
+    }
+
     @Test fun retriesReadsWithBackoffButNotRateLimits()=runBlocking {
         val waits=mutableListOf<Long>()
         var attempts=0

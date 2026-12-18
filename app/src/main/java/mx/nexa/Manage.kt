@@ -108,6 +108,33 @@ fun ControlPanel(app:Drive,close:()->Unit) {
     val loadOptions=rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if(uri!=null) app.task("Recuperar ajustes"){ settings(uri,true);this.report.value="Reabre la app y confirma la programación de respaldos." }
     }
+    var versions by remember { mutableStateOf<List<IndexVersion>?>(null) }
+    var selectedVersion by remember { mutableStateOf<IndexVersion?>(null) }
+    versions?.let { list->
+        AlertDialog(onDismissRequest={versions=null},title={Text("Versiones del índice")},text={
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max=400.dp)) {
+                if(list.isEmpty()) item { Text("No se encontraron copias en este destino.") }
+                items(list.size) { i->
+                    val version=list[i]
+                    TextButton(onClick={selectedVersion=version;versions=null}) {
+                        val date=java.text.DateFormat.getDateTimeInstance().format(java.util.Date(version.time))
+                        Text("$date · "+if(version.incremental) "Incremental" else "Completa")
+                    }
+                }
+            }
+        },confirmButton={TextButton(onClick={versions=null}){Text("Cerrar")}})
+    }
+    selectedVersion?.let { version->
+        AlertDialog(onDismissRequest={selectedVersion=null},title={Text("Recuperar esta versión")},
+            text={Text("Se añadirán referencias faltantes si todavía existen en Telegram. Tus cambios actuales y los originales se conservan.")},
+            confirmButton={TextButton(enabled=!busy,onClick={
+                selectedVersion=null
+                app.task("Recuperar versión") {
+                    check(td.owner==version.chat && td.saved==version.account)
+                    fromSnapshot(version.id)
+                }
+            }){Text("Recuperar")}},dismissButton={TextButton(onClick={selectedVersion=null}){Text("Cancelar")}})
+    }
     var audit by remember { mutableStateOf(false) }
     val export=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
         if(uri!=null) app.task("Exportar índice"){this.export(uri)}
@@ -150,6 +177,22 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     Text("Tamaño original · ${app.td.location.collectAsState().value}",fontSize=14.sp)
                     Text(Formatter.formatFileSize(app,active.sumOf { it.size }),style=MaterialTheme.typography.headlineLarge)
                     Usage(app,stats)
+                    var byFolder by remember {mutableStateOf(false)}
+                    TextButton(onClick={byFolder=true}) {Text("Uso por carpeta")}
+                    if(byFolder) {
+                        val totals=remember(active) {active.groupBy {if(it.privateItem) "Privada" else it.folder.ifBlank {"Raíz"}}
+                            .map { (name,rows)-> Triple(name,rows.size,rows.sumOf {it.size}) }.sortedByDescending {it.third}}
+                        AlertDialog(onDismissRequest={byFolder=false},title={Text("Espacio por carpeta")},text={
+                            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max=360.dp)) {
+                                if(totals.isEmpty()) item { Text("Sin archivos activos") }
+                                items(totals.size) { i->
+                                    val (name,count,bytes)=totals[i]
+                                    Text(name,fontWeight=FontWeight.Medium)
+                                    Text("$count archivos · "+Formatter.formatFileSize(app,bytes),Modifier.padding(bottom=12.dp),fontSize=13.sp)
+                                }
+                            }
+                        },confirmButton={TextButton(onClick={byFolder=false}) {Text("Cerrar")}})
+                    }
                     val categories=remember(stats,dup,files) {stats+mapOf("Duplicados" to dup,"Papelera" to files.filter {it.trashed>0})}
                     for(label in listOf("Fotos","Videos","Documentos","Duplicados","Papelera")) {
                         val rows=categories[label].orEmpty()
@@ -180,6 +223,11 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                         cap=when(cap) {0->512;512->1024;1024->2048;else->0}
                         store.put("limit-all",cap.toString())
                     }) {Text(if(cap==0) "Todas las redes · Sin límite general" else "Límite general · $cap KiB/s por bloque")}
+                    Toggle("Nuevas transferencias solo en red sin límite",store.read("save-data")=="yes",!busy) { enabled->
+                        store.put("save-data",if(enabled) "yes" else "no")
+                        if(store.read("camera")=="yes") app.camera(true,store.read("wifi")!="no")
+                    }
+                    Text("Ahorro de datos para cargas, descargas y respaldo de fotos. Las vistas previas pueden usar datos.",fontSize=12.sp)
                     Toggle("Evitar subidas idénticas",store.read("dedup")!="off",!busy) { store.put("dedup",if(it) "on" else "off") }
                     Toggle("Sincronizar al reconectar en red sin límite",store.read("reconnect")!="off",true) {store.put("reconnect",if(it) "on" else "off")}
                     Toggle("Respaldos automáticos solo al cargar",store.read("charging")=="yes",!busy) { enabled->
@@ -215,6 +263,13 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     Row {
                         TextButton(enabled=!busy,onClick={app.task("Guardar índice"){snapshot()}}){Text("Copiar a Telegram")}
                         TextButton(enabled=!busy,onClick={app.task("Recuperar índice"){fromSnapshot()}}){Text("Recuperar copia")}
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton(enabled=!busy,onClick={app.task("Índice incremental"){incrementalSnapshot()}}){Text("Copia incremental")}
+                        TextButton(enabled=!busy,onClick={app.task("Buscar versiones"){
+                            val found=this.versions()
+                            withContext(Dispatchers.Main) { versions=found }
+                        }}){Text("Historial por fecha")}
                     }
                     TextButton(enabled=!busy,onClick={app.task("Sincronización completa"){sync(force=true)}}){Text("Sincronización completa")}
                     Toggle("Verificación semanal al cargar en red sin límite",store.read("review")=="yes",!busy){app.scheduleReview(it)}
@@ -270,6 +325,7 @@ fun ControlPanel(app:Drive,close:()->Unit) {
                     var history by remember {mutableStateOf(false)}
                     TextButton(onClick={history=!history}) {Text(if(history) "Ocultar novedades" else "Historial de novedades")}
                     if(history) {
+                        Text("1.0.0 · Historial del índice, transferencias individuales, recuerdos y estadísticas por carpeta.")
                         Text("0.9.2 · Recuperación por destino, avances cifrados y copias alternativas.")
                         Text("0.9.1 · Controles estables durante cargas y descargas.")
                         Text("0.9.0 · Calendario con fotos, archivo, subálbumes, filtros de tamaño y progreso de respaldo por carpeta.")

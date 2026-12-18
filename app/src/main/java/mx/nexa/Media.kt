@@ -57,9 +57,15 @@ fun Context.listDeviceMedia(firstPage:((List<LocalMedia>)->Unit)?=null):List<Loc
 fun Context.thumbnail(uri:Uri):String? {
     if(Build.VERSION.SDK_INT<29) return null
     return runCatching {
-        val bmp=contentResolver.loadThumbnail(uri,Size(200,200),null)
+        val bmp=contentResolver.loadThumbnail(uri,Size(384,384),null)
         val out=ByteArrayOutputStream()
-        bmp.compress(if(Build.VERSION.SDK_INT>=30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP,72,out)
+        bmp.compress(if(Build.VERSION.SDK_INT>=30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP,80,out)
+        if(out.size()>65536) {
+            out.reset()
+            val small=Bitmap.createScaledBitmap(bmp,maxOf(1,bmp.width/2),maxOf(1,bmp.height/2),true)
+            small.compress(Bitmap.CompressFormat.WEBP,72,out)
+            if(small!==bmp) small.recycle()
+        }
         out.toByteArray().takeIf { it.size in 1..65536 }?.b64()
     }.getOrNull()
 }
@@ -95,7 +101,7 @@ fun Drive.camera(enabled:Boolean,wifi:Boolean,folders:Set<String>?=null) {
     val req=androidx.work.PeriodicWorkRequestBuilder<CameraWorker>(interval().toLong(),java.util.concurrent.TimeUnit.HOURS)
         .setInitialDelay(backupDelay(),java.util.concurrent.TimeUnit.MILLISECONDS)
         .setConstraints(androidx.work.Constraints.Builder()
-            .setRequiredNetworkType(if(wifi) androidx.work.NetworkType.UNMETERED else androidx.work.NetworkType.CONNECTED)
+            .setRequiredNetworkType(if(wifi || secrets.read("save-data")=="yes") androidx.work.NetworkType.UNMETERED else androidx.work.NetworkType.CONNECTED)
             .setRequiresBatteryNotLow(true).setRequiresCharging(secrets.read("charging")=="yes").build())
         .setInputData(androidx.work.workDataOf("owner" to td.owner)).addTag("files").build()
     manager.enqueueUniquePeriodicWork("camera",androidx.work.ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,req)
@@ -110,6 +116,7 @@ class CameraWorker(ctx:Context,p:androidx.work.WorkerParameters):androidx.work.C
         try {
             withTimeout(60000){ app.ready.first { it } }
             check(owner!=0L && app.td.owner==owner && app.canReadGallery())
+            if(app.secrets.read("save-data")=="yes" && app.vault.blocks.metered) return@withContext Result.retry()
             app.vault.runTask("Comprobar cambios en Telegram") {
                 check(owner==app.td.owner && app.vault.sync(force=true,auto=true)) { "Sincronización incompleta" }
             }

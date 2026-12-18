@@ -336,15 +336,19 @@ class Drive:Application(),coil.ImageLoaderFactory {
 class Upload(context:Context,params:WorkerParameters):CoroutineWorker(context,params) {
     override suspend fun doWork():Result=withContext(Dispatchers.IO) {
         val app=applicationContext as Drive
+        val token=inputData.getString("task") ?: return@withContext Result.failure()
         try {
             withTimeout(60000) { app.ready.first { it } }
-            val token=requireNotNull(inputData.getString("task"))
+            if(app.uploads.held(token)) return@withContext Result.success()
+            if(app.secrets.read("save-data")=="yes" && app.vault.blocks.metered) return@withContext Result.retry()
             val path=JSONObject(requireNotNull(app.secrets.read(token)))
             val owner=path.getLong("owner")
             if(app.td.owner!=owner) return@withContext Result.failure()
             val uri=Uri.parse(path.getString("uri"))
             if(path.has("download")) {
                 app.vault.runTask("Descarga") {
+                    app.vault.individualPause={ app.uploads.held(token) }
+                    app.vault.checkpoint()
                     check(app.td.owner==owner)
                     val e=app.vault.entries.value.singleOrNull {
                         it.id==path.getLong("download") && it.uid==path.getString("uid") &&
@@ -353,11 +357,16 @@ class Upload(context:Context,params:WorkerParameters):CoroutineWorker(context,pa
                     app.vault.download(e,uri,token)
                     app.uploads.saved.value=uri to e.mime
                 }
-            } else app.vault.runTask("Subida") { check(app.td.owner==owner); app.vault.upload(uri,path.getString("folder"),path.optString("source"),path.optLong("date"),path.optLong("manualAt")) }
+            } else app.vault.runTask("Subida") {
+                app.vault.individualPause={ app.uploads.held(token) }
+                app.vault.checkpoint()
+                check(app.td.owner==owner); app.vault.upload(uri,path.getString("folder"),path.optString("source"),path.optLong("date"),path.optLong("manualAt")) }
             app.uploads.forget(token)
             Result.success()
         } catch(e:Exception) {
             if(e is CancellationException && e !is TimeoutCancellationException) throw e
+            if(e is TransferPaused) return@withContext Result.success()
+            app.uploads.recordFailure(token,e)
             if(Reliability.canRetry(runAttemptCount,e)) return@withContext Result.retry()
             app.td.error.value=when(e) {
                 is SecurityException -> "Acceso perdido o bloque dañado. Revisa los permisos y verifica el archivo."

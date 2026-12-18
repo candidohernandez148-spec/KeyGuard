@@ -102,6 +102,11 @@ fun Details(uri:Uri) {
                     val gps=FloatArray(2)
                     listOfNotNull(if(w*h>0) "$w × $h" else null,exif.getAttribute("Model"),
                         exif.getAttribute("DateTimeOriginal"),
+                        exif.getAttribute("LensModel"),
+                        exif.getAttributeInt("PhotographicSensitivity",exif.getAttributeInt("ISOSpeedRatings",0)).takeIf { it>0 }?.let { "ISO $it" },
+                        exif.getAttributeDouble("FNumber",0.0).takeIf { it>0 }?.let { "ƒ/%.1f".format(it) },
+                        exif.getAttributeDouble("FocalLength",0.0).takeIf { it>0 }?.let { "%.1f mm".format(it) },
+                        exif.getAttributeDouble("ExposureTime",0.0).takeIf { it>0 }?.let { if(it<1) "1/${kotlin.math.round(1/it).toInt()} s" else "$it s" },
                         if(exif.getLatLong(gps)) "%.5f, %.5f".format(java.util.Locale.US,gps[0],gps[1]) else null).joinToString(" · ")
                 }
             }.getOrNull().orEmpty()

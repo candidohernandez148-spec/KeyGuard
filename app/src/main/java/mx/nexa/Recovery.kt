@@ -60,13 +60,14 @@ suspend fun Vault.snapshot() {
 private data class SnapshotIndex(val files:List<Entry>,val covers:JSONObject?,val discarded:Int)
 
 // A snapshot is only a list of candidates, never authority to revive a removed file.
-private suspend fun Vault.validSnapshot(account:Long,chat:Long,secret:ByteArray):SnapshotIndex {
+private suspend fun Vault.validSnapshot(account:Long,chat:Long,secret:ByteArray,selected:Long?):SnapshotIndex {
     var cursor=0L
     var discarded=0
     val seen=hashSetOf<Long>()
     fun guard() { check(td.saved==account && td.owner==chat) { "El destino cambió." } }
     suspend fun page():JSONArray=Reliability.read {
         guard()
+        if(selected!=null) return@read JSONArray().put(td.message(selected))
         td.call(obj("getChatHistory","chat_id" to chat,"from_message_id" to cursor,
             "offset" to 0,"limit" to 100,"only_local" to false)).getJSONArray("messages")
     }
@@ -81,12 +82,14 @@ private suspend fun Vault.validSnapshot(account:Long,chat:Long,secret:ByteArray)
             currentCoroutineContext().ensureActive()
             guard()
             val msg=rows.getJSONObject(n)
-            if(msg.optJSONObject("content")?.optJSONObject("caption")?.optString("text")!=SNAP ||
+            val kind=msg.optJSONObject("content")?.optJSONObject("caption")?.optString("text").orEmpty()
+            if(kind !in listOf(SNAP,DELTA) ||
                 msg.optLong("chat_id",chat)!=chat || !msg.isNull("sending_state") || !seen.add(msg.getLong("id"))) continue
             val tmp=File.createTempFile("recover-",".nxi",ctx.cacheDir)
             try {
-                val raw=Reliability.read { td.read(msg,SNAP) }
-                val meta=JSONObject(Engine.transform(secret,raw,SNAP.toByteArray(),true).decodeToString())
+                val raw=Reliability.read { td.read(msg,kind) }
+                val meta=JSONObject(Engine.transform(secret,raw,kind.toByteArray(),true).decodeToString())
+                if(kind==DELTA) return SnapshotIndex(readVersion(meta,secret,account,chat),meta.optJSONObject("covers"),discarded)
                 require(meta.optLong("account",account)==account && meta.optLong("chat",chat)==chat)
                 val ids=meta.getJSONArray("parts")
                 val size=meta.getLong("size")
@@ -120,20 +123,21 @@ private suspend fun Vault.validSnapshot(account:Long,chat:Long,secret:ByteArray)
                 }
             } finally { tmp.delete() }
         }
+        check(selected==null) { "No se pudo validar esta versión. Prueba otra fecha." }
         val next=rows.getJSONObject(rows.length()-1).getLong("id")
         check(next>0 && (cursor==0L || next<cursor)) { "Historial incompleto. Reintenta al recuperar la conexión." }
         cursor=next
     }
 }
 
-suspend fun Vault.fromSnapshot() {
+suspend fun Vault.fromSnapshot(selected:Long?=null) {
     val account=td.saved
     val chat=td.owner
     val secret=requireNotNull(store.read("key")).bytes()
     fun guard() { check(account>0 && account==td.saved && chat!=0L && chat==td.owner) }
     guard()
     Reliability.read { td.verifyDestination() }
-    val backup=validSnapshot(account,chat,secret)
+    val backup=validSnapshot(account,chat,secret,selected)
     val known=entries.value.map { it.id }.toHashSet()
     val recovered=mutableListOf<Entry>()
     var missing=0
