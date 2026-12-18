@@ -27,7 +27,7 @@ jobs:
       (vars.NEXA_DISTRIBUTION == 'enabled' || vars.NEXA_DISTRIBUTION == '') &&
       ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository) ||
-      (github.event_name == 'push' && github.event.before == '43b885a9878465aed41fdeb47f4ba1a70349463f') ||
+      (github.event_name == 'push' && github.event.before == 'ff3f338dce896229131a81cb8913eb83a20b8f3e') ||
       github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -67,11 +67,47 @@ jobs:
           set -euo pipefail
           apk=NexaDrive-arm64.apk
           test -f "$apk" && test -f "$apk.sha256"
+          sha256sum -c "$apk.sha256"
           checksum=$(sha256sum "$apk")
           [[ "$checksum" == "$(cat "$apk.sha256")" ]]
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$tools" verify --print-certs "$apk" > cert.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 2d4d590d9bb82d7bdcaec6cf9a4ff8b0433a0b92ca633b319b88bd52aac1aa0d' cert.txt
+          "$tools" verify --verbose "$apk"
+          python3 - "$apk" <<'PY'
+          import hashlib, pathlib, struct, sys, zipfile
+          apk = pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(apk) as z:
+              cd = z.start_dir
+          data = apk.read_bytes()
+          def check(ok):
+              if not ok:
+                  sys.exit("Firma APK v2 incompleta o certificado distinto al del alias")
+          def records(buf):
+              while buf:
+                  n, = struct.unpack_from("<I", buf)
+                  check(n <= len(buf)-4)
+                  yield buf[4:4+n]
+                  buf = buf[4+n:]
+          size, magic = struct.unpack_from("<Q16s", data, cd-24)
+          check(magic == b"APK Sig Block 42" and 24 <= size <= cd-8)
+          pos = cd-size
+          check(struct.unpack_from("<Q", data, pos-8)[0] == size)
+          blocks = []
+          while pos < cd-24:
+              length, tag = struct.unpack_from("<QI", data, pos)
+              check(4 <= length <= cd-24-pos-8)
+              if tag == 0x7109871a:
+                  blocks.append(data[pos+12:pos+8+length])
+              pos += 8+length
+          check(pos == cd-24)
+          block, = blocks
+          signers, = records(block)
+          signer, = records(signers)
+          signed, signatures, key = records(signer)
+          digests, certs, *_ = records(signed)
+          cert = next(records(certs))
+          check(hashlib.sha256(cert).hexdigest() == "2d4d590d9bb82d7bdcaec6cf9a4ff8b0433a0b92ca633b319b88bd52aac1aa0d")
+          print("SHA256 signer:", hashlib.sha256(cert).hexdigest())
+          PY
           "$(dirname "$tools")/aapt" dump badging "$apk" > package.txt
           grep "^package: name='mx.nexa.drive.android' " package.txt | grep -F "versionName='${TAG#v}'"
           grep -F "native-code: 'arm64-v8a'" package.txt
