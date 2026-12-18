@@ -19,13 +19,15 @@ import java.io.File
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun FamilyGallery(app:Drive,settings:()->Unit) {
+internal fun FamilyGallery(app:Drive,tab:Int,settings:()->Unit) {
     val family=app.family
     val view by family.view.collectAsState()
     val busy by family.busy.collectAsState()
     val status by family.status.collectAsState()
     var query by remember {mutableStateOf("")}
-    var search by remember {mutableStateOf(false)}
+    var search by remember {mutableStateOf(tab==5)}
+    var album by remember {mutableStateOf("")}
+    var permanent by remember {mutableStateOf(false)}
     var bin by remember {mutableStateOf(false)}
     var selected by remember {mutableStateOf(setOf<String>())}
     var active by remember {mutableStateOf("")}
@@ -39,8 +41,8 @@ internal fun FamilyGallery(app:Drive,settings:()->Unit) {
         }
     }
     fun allowed(row:SharedItem)=view.write && (view.owner || row.author==view.account)
-    val visible=remember(view.items,query,bin) {
-        view.items.filter { (it.trash>0)==bin && (it.title.contains(query,true) || it.meta.optString("folder").contains(query,true)) }
+    val visible=remember(view.items,query,bin,album) {
+        view.items.filter { (it.trash>0)==bin && (album.isEmpty() || it.meta.optString("folder")==album) && (it.title.contains(query,true) || it.meta.optString("folder").contains(query,true)) }
     }
     val chosen=visible.filter {it.uid in selected}
     BackHandler(selected.isNotEmpty()) {selected=emptySet()}
@@ -49,13 +51,21 @@ internal fun FamilyGallery(app:Drive,settings:()->Unit) {
             if(selected.isNotEmpty()) {
                 IconButton(onClick={selected=emptySet()}) { Symbol(Mark.Close,"Cancelar selección") }
                 Text(chosen.size.toString(),Modifier.weight(1f))
-                TextButton(enabled=!busy && chosen.isNotEmpty() && chosen.all {allowed(it)},onClick={targets=chosen}) { Text(if(bin) "Restaurar" else "Eliminar de la nube") }
+                if(bin && view.owner) TextButton(enabled=!busy && chosen.isNotEmpty(),onClick={permanent=true;targets=chosen}) {
+                    Text("Eliminar siempre",color=MaterialTheme.colorScheme.error)
+                }
+                TextButton(enabled=!busy && chosen.isNotEmpty() && chosen.all {allowed(it)},onClick={permanent=false;targets=chosen}) { Text(if(bin) "Restaurar" else "Eliminar de la nube") }
             } else {
                 IconButton(onClick=settings) { Symbol(Mark.Settings,"Administrar almacenamiento") }
                 if(view.write && !bin) IconButton(onClick={picker.launch(arrayOf("image/*","video/*"))}) { Symbol(Mark.Cloud,"Subir fotos o videos") }
                 IconButton(onClick={search=!search;query=""}) { Symbol(Mark.Search,"Buscar en la biblioteca") }
                 TextButton(onClick={bin=!bin;active=""}) { Text(if(bin) "Ver fotos" else "Papelera") }
                 IconButton(enabled=!busy,onClick={family.launch {sync()}}) { Symbol(Mark.Sync,"Sincronizar") }
+            }
+        }
+        if(tab==4 && selected.isEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            (listOf("")+view.items.map {it.meta.optString("folder")}.filter {it.isNotEmpty()}.distinct().sorted()).forEach {label->
+                FilterChip(selected=album==label,onClick={album=label},label={Text(label.ifBlank {"Todos"})})
             }
         }
         if(search) OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=12.dp),label={Text("Nombre o álbum")},singleLine=true)
@@ -80,21 +90,22 @@ internal fun FamilyGallery(app:Drive,settings:()->Unit) {
     }
     visible.firstOrNull { it.uid==active }?.let {row->
         key(row.uid) {
-            FamilyViewer(app,row,if(allowed(row)) ({ targets=listOf(row) }) else null) {active=""}
+            FamilyViewer(app,row,if(allowed(row)) ({ permanent=false;targets=listOf(row) }) else null) {active=""}
         }
     }
     if(targets.isNotEmpty()) {
         var count by remember(targets) {mutableStateOf("")}
-        AlertDialog(onDismissRequest={targets=emptyList()},title={Text(if(bin) "Restaurar para todos" else "Eliminar de la nube")},
+        AlertDialog(onDismissRequest={targets=emptyList()},title={Text(if(permanent) "Eliminar definitivamente" else if(bin) "Restaurar para todos" else "Eliminar de la nube")},
             text={Column {
-                Text(if(bin) "Volverán a la galería compartida." else "Se moverán "+targets.size+" elementos a la papelera para todos. Los originales del teléfono se conservan.")
-                if(targets.size>=5) OutlinedTextField(count,{count=it},label={Text("Escribe "+targets.size+" para confirmar")})
-            }},confirmButton={TextButton(enabled=!busy && (targets.size<5 || count==targets.size.toString()),onClick={
+                Text(if(permanent) "Se eliminarán los bloques compartidos de Telegram para todos. No se puede deshacer. Se conservarán los registros del índice y los originales personales." else if(bin) "Volverán a la galería compartida." else "Se moverán "+targets.size+" elementos a la papelera para todos. Los originales del teléfono se conservan.")
+                if(permanent || targets.size>=5) OutlinedTextField(count,{count=it},label={Text("Escribe "+targets.size+" para confirmar")})
+            }},confirmButton={TextButton(enabled=!busy && ((!permanent && targets.size<5) || count==targets.size.toString()),onClick={
                 val rows=targets
                 val restore=bin
-                family.launch {trash(rows,restore)}
+                val purgeNow=permanent
+                family.launch {if(purgeNow) purge(rows) else trash(rows,restore)}
                 targets=emptyList();active="";selected=emptySet()
-            }) { Text(if(bin) "Restaurar" else "Mover a papelera") }},
+            }) { Text(if(permanent) "Eliminar definitivamente" else if(bin) "Restaurar" else "Mover a papelera") }},
             dismissButton={TextButton(onClick={targets=emptyList()}){Text("Cancelar")}})
     }
     if(add.isNotEmpty()) AlertDialog(onDismissRequest={add=emptyList()},title={Text("Compartir con todos")},

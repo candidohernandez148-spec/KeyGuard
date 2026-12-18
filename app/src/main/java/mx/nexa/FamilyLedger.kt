@@ -39,6 +39,7 @@ internal data class SharedItem(val id:Long,val revision:Long,val author:Long,val
     val uid=meta.getString("uid")
     val hash=meta.getString("hash")
     val trash=meta.optLong("trash")
+    val purged=meta.optBoolean("purged")
     val title=meta.getString("title")
     val video=meta.getString("mime").startsWith("video/")
 }
@@ -114,6 +115,14 @@ internal class FamilyLedger(val chat:Long,val root:String,val identity:JSONObjec
             return
         }
         if(old==null || old.revision!=data.getLong("prev") || (author.signer()!=root && author.user()!=old.author)) return
+        if(old.purged) return
+        if(data.optString("op")=="purge") {
+            if(author.signer()==root && old.trash>0) {
+                files[uid]=old.copy(revision=id,meta=JSONObject(old.meta.toString()).put("purged",true))
+            }
+            return
+        }
+        if(data.optString("op")!="trash") return
         val trash=data.getLong("trash")
         if(trash==0L && old.trash==0L || trash>0 && old.trash>0) return
         files[uid]=old.copy(revision=id,meta=JSONObject(old.meta.toString()).put("trash",trash))

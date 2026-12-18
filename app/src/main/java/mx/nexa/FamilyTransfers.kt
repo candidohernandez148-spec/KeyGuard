@@ -181,3 +181,43 @@ internal suspend fun FamilyLibrary.migrate(rows:List<Entry>) {
     }
     status.value="Importación terminada. Los originales siguen en tu biblioteca personal."
 }
+
+// Mark first, then remove only verified NF1 blocks. A failed purge can resume.
+internal suspend fun FamilyLibrary.purge(selection:List<SharedItem>) {
+    val (channel,ledger)=sync(true)
+    require(ledger.owner)
+    for(selected in selection) {
+        val row=requireNotNull(ledger.files[selected.uid])
+        require(row.revision==selected.revision && row.trash>0 && !row.purged)
+        channel.post(EVENT,ledger.event(json("op" to "purge","uid" to row.uid,"prev" to row.revision)))
+    }
+    val (_,confirmed)=sync()
+    require(selection.all { confirmed.files[it.uid]?.purged==true })
+    val live=mutableSetOf<Long>()
+    for(row in confirmed.files.values.filterNot {it.purged}) {
+        val a=row.meta.getJSONArray("parts")
+        for(i in 0 until a.length()) live.add(a.getLong(i))
+    }
+    for(row in confirmed.files.values.filter { it.purged }) {
+        val done="family-purge-"+confirmed.scope+"-"+row.id
+        if(store.read(done)!=null) continue
+        val a=row.meta.getJSONArray("parts")
+        val pending=mutableListOf<Long>()
+        for(i in 0 until a.length()) {
+            val id=a.getLong(i)
+            if(id in live) continue
+            channel.guard()
+            val msg=try {channel.td.call(obj("getMessage","chat_id" to channel.chat,"message_id" to id))}
+                catch(_:MessageMissing) { continue }
+            require(msg.getLong("chat_id")==channel.chat && msg.getLong("id")==id &&
+                msg.getJSONObject("content").getJSONObject("caption").getString("text")==part(row.uid,i))
+            pending.add(id)
+        }
+        pending.chunked(50).forEach {
+            require(channel.rights().first)
+            channel.td.call(obj("deleteMessages","chat_id" to channel.chat,"message_ids" to JSONArray(it),"revoke" to true))
+        }
+        store.put(done,"1")
+    }
+    status.value="Limpieza terminada"
+}

@@ -404,20 +404,20 @@ class Main:FragmentActivity() {
         Column(Modifier.fillMaxSize()) {
             if(tab==2 && setting!=null) PreferenceHeader(requireNotNull(setting),::settingsBack)
             else TransferHeader(app,tab,tabs[tab],uploads.size,busy,switchTab)
-            if(tab==3 && (familyState.account!=0L || shared)) {
+            if(tab in 3..5 && (familyState.account!=0L || shared)) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
                     FilterChip(selected=shared,onClick={shared=true},label={Text("Compartido")})
                     FilterChip(selected=!shared,onClick={shared=false},label={Text("Personal")})
                 }
             }
-            if(tab==4) DiscoveryButton(discovery){chooseAlbums=true}
+            if(tab==4 && !shared) DiscoveryButton(discovery){chooseAlbums=true}
             val gallery=tab in 3..5
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal=if(gallery) 0.dp else 16.dp),
                 verticalArrangement=Arrangement.spacedBy(if(gallery) 0.dp else 10.dp)) {
 
                 when(tab) {
                     3,4,5 -> key(tab,app.td.saved,app.td.owner) {
-                        if(tab==3 && shared) FamilyGallery(app) {tab=2;setting=Preference.Family}
+                        if(shared) FamilyGallery(app,tab) {tab=2;setting=Preference.Family}
                         else Gallery(app,tab==4,tab==5,timelineState,{callback ->verify(callback)}) { path ->
                             folder=path
                             tab=0

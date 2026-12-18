@@ -149,6 +149,8 @@ internal fun FamilySettings(app:Drive,incoming:String,open:()->Unit) {
             SelectionContainer {Text(proof)}
             Button(enabled=!busy,onClick={save.launch("NexaDrive-recuperacion.nxf")}) {Text("Guardar copia cifrada")}
         }
+        OutlinedButton(enabled=!busy,onClick={service.launch {snapshot()}}) {Text("Respaldar índice en el canal")}
+        TextButton(enabled=!busy,onClick={service.launch {purge(emptyList())}}) {Text("Reintentar eliminaciones confirmadas")}
         if(app.td.owner==state.chat) {
             val entries by app.vault.entries.collectAsState()
             var archives by remember {mutableStateOf(false)}

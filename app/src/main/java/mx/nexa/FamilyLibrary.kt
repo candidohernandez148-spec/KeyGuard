@@ -63,6 +63,8 @@ internal class FamilyLibrary(val app:Drive) {
         require(!exists())
         val user=account
         val td=app.td
+        val code=fingerprint.trim().uppercase()
+        require(code.matches(Regex("[A-F0-9]{4}(-[A-F0-9]{4}){4}"))) { "Comprueba el código del propietario" }
         val url=Invite.normalize(raw)
         val info=td.call(obj("checkChatInviteLink","invite_link" to url))
         require(info.optJSONObject("type")?.optString("@type")=="inviteLinkChatTypeChannel" && !info.optBoolean("is_public")) { "El enlace debe ser de un canal privado" }
@@ -71,8 +73,6 @@ internal class FamilyLibrary(val app:Drive) {
             require(td.call(obj("joinChatByInviteLink","invite_link" to url)).getLong("id")==id)
         val channel=FamilyChannel(app,user,id)
         require(!channel.rights().first) { "Usa Crear o Recuperar como propietario" }
-        val code=fingerprint.trim().uppercase()
-        require(code.matches(Regex("[A-F0-9]{4}(-[A-F0-9]{4}){4}"))) { "Comprueba el código del propietario" }
         var root=""
         channel.history(0) { n,tag->
             if(tag==ROSTER && root.isEmpty()) {
@@ -94,13 +94,35 @@ internal class FamilyLibrary(val app:Drive) {
         view.value=FamilyView(user,id,fingerprint=code,request=request)
         status.value="Envía tu solicitud al propietario"
     }
+    private fun cacheId(ledger:FamilyLedger)=ledger.scope+"/"+ledger.self.user()+"/"+FamilyKeys.fingerprint(ledger.self.signer())
+    suspend fun snapshot() {
+        val (channel,ledger)=sync()
+        require(ledger.owner)
+        var size=0
+        val batch=mutableListOf<Record>()
+        suspend fun flush() {
+            if(batch.isEmpty()) return
+            val packed=FamilySnapshots.encode(ledger,batch)
+            val id=channel.post(FAMILY_SNAPSHOT,packed)
+            check(channel.read(id,FAMILY_SNAPSHOT).contentEquals(packed))
+            batch.clear()
+            size=0
+        }
+        for(row in db.load(cacheId(ledger))) {
+            if(size+row.bytes.size>700000 || batch.size==200) flush()
+            batch.add(row)
+            size+=row.bytes.size
+        }
+        flush()
+        status.value="Copia del catálogo verificada"
+    }
     suspend fun sync(reset:Boolean=false):Pair<FamilyChannel,FamilyLedger> {
         val c=config()
         val identity=c.getJSONObject("identity")
         val channel=FamilyChannel(app,identity.device().user(),c.getLong("chat"))
         val ledger=FamilyLedger(channel.chat,c.getString("root"),identity)
         val fingerprint=FamilyKeys.fingerprint(ledger.root)
-        val scope=ledger.scope+"/"+channel.account+"/"+FamilyKeys.fingerprint(ledger.self.signer())
+        val scope=cacheId(ledger)
         val base=FamilyView(channel.account,channel.chat,ledger.owner,fingerprint=fingerprint,request=c.optString("request"),link=c.optString("link"))
         if(view.value.account!=account) view.value=base
         try {
@@ -108,10 +130,20 @@ internal class FamilyLibrary(val app:Drive) {
             check(rights.first==ledger.owner) { "Cambió el propietario del canal" }
             val cached=warm?.takeIf { !reset && it.scope==ledger.scope && it.self.signer()==ledger.self.signer() && it.version==c.optLong("version") }
             val old=if(reset || cached!=null) emptyList() else db.load(scope)
-            val fresh=mutableListOf<Record>()
-            channel.history(if(cached!=null) lastId else old.lastOrNull()?.id ?: 0L) { id,tag->
-                if(tag==ROSTER || tag==EVENT) fresh.add(Record(id,tag,channel.read(id,tag)))
+            val changes=linkedMapOf<Long,Record>()
+            val cursor=if(cached!=null) lastId else old.lastOrNull()?.id ?: 0L
+            channel.history(cursor) { id,tag->
+                if(tag==FAMILY_SNAPSHOT && cursor==0L) {
+                    try {
+                        val rows=FamilySnapshots.decode(ledger,channel.read(id,tag),id)
+                        rows.forEach {changes.putIfAbsent(it.id,it)}
+                    } catch(e:CancellationException) {throw e}
+                    catch(e:TelegramFailure) {if(e.code==429) throw e}
+                    catch(_:Exception) { /* Continue with earlier backups and original messages. */ }
+                }
+                if((tag==ROSTER || tag==EVENT) && id !in changes) changes[id]=Record(id,tag,channel.read(id,tag))
             }
+            val fresh=changes.values.toMutableList()
             if(cached!=null && fresh.isEmpty() && view.value.ready) {
                 channel.guard()
                 view.value=view.value.copy(write=rights.second)
@@ -121,7 +153,7 @@ internal class FamilyLibrary(val app:Drive) {
                 val packet=c.getString("initial").bytes()
                 fresh.add(Record(channel.post(ROSTER,packet),ROSTER,packet))
             }
-            if(reset) check(db.load(scope).all { oldRow->fresh.any { it.id==oldRow.id } }) { "Faltan registros. Se conserva el índice anterior." }
+            if(reset) check(db.load(scope).all { oldRow->oldRow.id in changes }) { "Faltan registros. Se conserva el índice anterior." }
             val all=(if(cached!=null) db.load(scope) else old)+fresh.sortedBy {it.id}
             ledger.replay(all)
             check(ledger.version>=c.optLong("version")) { "Historial de permisos incompleto" }
@@ -131,7 +163,7 @@ internal class FamilyLibrary(val app:Drive) {
             c.remove("request")
             c.put("version",ledger.version)
             save(c)
-            val list=ledger.files.values.distinctBy { it.hash }.sortedByDescending { it.meta.optLong("date") }
+            val list=ledger.files.values.distinctBy { it.hash }.filterNot { it.purged }.sortedByDescending { it.meta.optLong("date") }
             lastId=all.last().id
             warm=ledger
             view.value=base.copy(write=rights.second,members=ledger.devices,items=list,ready=true,request="")
