@@ -85,6 +85,9 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
     val report by v.report.collectAsState()
     var download by remember { mutableStateOf(0L to 0L) }
     var updating by remember { mutableStateOf(false) }
+    var candidate by remember {mutableStateOf<ReleaseCheck.Update?>(null)}
+    var checking by remember {mutableStateOf(false)}
+    var previews by remember {mutableStateOf(store.read("preview-updates")!="no")}
     var releaseInfo by remember {mutableStateOf("")}
     val scope=rememberCoroutineScope()
     val error by app.td.error.collectAsState()
@@ -285,15 +288,31 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                             }
                             Preference.Updates -> {
                                 DriveWordmark()
-                                Text("Versión 1.0.1",style=MaterialTheme.typography.bodyMedium)
-                            Button(onClick={
-        
+                            Text("Versión instalada "+BuildConfig.VERSION_NAME,style=MaterialTheme.typography.bodyMedium)
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text("Incluir versiones preliminares",Modifier.weight(1f))
+                                Switch(previews,{enabled->
+                                    previews=enabled
+                                    store.put("preview-updates",if(enabled) "yes" else "no")
+                                    releaseInfo=""
+                                    candidate=null
+                                },enabled=!checking && !updating)
+                            }
+                            Text(if(previews) "Las versiones de prueba pueden tener fallos. Tú decides si instalarlas."
+                                else "Solo se mostrarán versiones estables.",style=MaterialTheme.typography.bodySmall)
+                            Button(enabled=!checking && !updating,onClick={
+                                candidate=null
+                                checking=true
                                 releaseInfo="Consultando GitHub…"
                                 scope.launch {
-                                    releaseInfo=withContext(Dispatchers.IO) {
-                                        runCatching { ReleaseCheck.status(app.packageManager.getPackageInfo(app.packageName,0).versionName.orEmpty()) }
-                                            .getOrDefault("No se pudo consultar GitHub.")
-                                    }
+                                    try {
+                                        val found=withContext(Dispatchers.IO) { ReleaseCheck.find(previews) }
+                                        candidate=found
+                                        releaseInfo=found?.description ?: if(previews) "No hay una actualización más reciente."
+                                            else "No hay una versión estable más reciente."
+                                    } catch(e:CancellationException) {throw e}
+                                    catch(_:Exception) {releaseInfo="No se pudo consultar GitHub. Inténtalo más tarde."}
+                                    finally {checking=false}
                                 }
                             }) {Text("Buscar actualizaciones")}
                             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -304,14 +323,14 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                                 })
                             }
                             if(releaseInfo.isNotEmpty()) Text(releaseInfo)
-                            if(releaseInfo.contains("disponible. Revisa")) OutlinedButton(enabled=!updating,onClick={
+                            candidate?.let { update -> OutlinedButton(enabled=!updating,onClick={
                                 download=0L to 0L
                                 updating=true
                                 scope.launch {
                                     try {
                                         val job=currentCoroutineContext().job
                                         val install=withContext(Dispatchers.IO) {
-                                            SignedUpdate.prepare(app) { bytes,total->
+                                            SignedUpdate.prepare(app,update) { bytes,total->
                                                 job.ensureActive()
                                                 if(bytes<0 || bytes==total || bytes-download.first>=262144L) download=bytes to total
                                             }
@@ -321,7 +340,7 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                                     catch(_:Exception) { releaseInfo="No se pudo descargar o validar la actualización. Se conserva la versión instalada." }
                                     finally { updating=false }
                                 }
-                            }) {Text(if(updating) "Preparando actualización…" else "Descargar y abrir instalador")}
+                            }) {Text(if(updating) "Preparando actualización…" else if(update.preview) "Descargar preliminar y abrir instalador" else "Descargar y abrir instalador")} }
                             if(updating) {
                                 val (bytes,total)=download
                                 if(total>0 && bytes>=0) LinearProgressIndicator(progress={(bytes.toFloat()/total).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
@@ -335,6 +354,9 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                             var history by remember {mutableStateOf(false)}
                             TextButton(onClick={history=!history}) {Text(if(history) "Ocultar novedades" else "Historial de novedades")}
                             if(history) {
+                                Text("1.1.1 · Versión instalada y avisos de versiones estables y preliminares.")
+                                Text("1.1.0 · Galería compartida, invitaciones y respaldo por carpetas.")
+                                Text("1.0.2 · Papelera directa en el visor y la selección.")
                                 Text("1.0.1 · Visor simplificado, ajustes por categoría y acciones de archivos agrupadas.")
                                 Text("1.0.0 · Historial del índice, transferencias individuales, recuerdos y estadísticas por carpeta.")
                                 Text("0.9.2 · Recuperación por destino, avances cifrados y copias alternativas.")

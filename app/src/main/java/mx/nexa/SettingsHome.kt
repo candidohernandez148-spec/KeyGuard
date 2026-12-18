@@ -47,7 +47,7 @@ internal fun SettingsHome(location:String,backup:String,pending:Int,scroll:Scrol
             Preference.Look to "",Preference.Transfers to "",Preference.Tools to "",
             Preference.Health to "",Preference.Updates to ""
         ),open)
-        Text("NexaDrive 1.1.0",Modifier.align(Alignment.CenterHorizontally).padding(top=18.dp),
+        Text("NexaDrive "+BuildConfig.VERSION_NAME,Modifier.align(Alignment.CenterHorizontally).padding(top=18.dp),
             color=c.onSurfaceVariant,style=MaterialTheme.typography.labelMedium)
     }
 }

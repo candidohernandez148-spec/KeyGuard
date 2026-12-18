@@ -2,11 +2,18 @@ package mx.nexa
 
 import java.net.HttpURLConnection
 import java.net.URL
+import org.json.JSONArray
 import org.json.JSONObject
 
 object ReleaseCheck {
     const val page="https://github.com/candidohernandez148-spec/NexaDrive/releases"
-    private const val latest="https://api.github.com/repos/candidohernandez148-spec/NexaDrive/releases/latest"
+    private const val releases="https://api.github.com/repos/candidohernandez148-spec/NexaDrive/releases"
+    private val tagFormat=Regex("v[0-9]+[.][0-9]+[.][0-9]+")
+    const val asset="NexaDrive-arm64.apk"
+
+    data class Update(val tag:String,val preview:Boolean) {
+        val description get()=if(preview) "Versión preliminar $tag disponible" else "Versión estable $tag disponible"
+    }
 
     fun newer(current:String,tag:String):Boolean {
         fun components(version:String)=version.removePrefix("v").split(".").map { it.toIntOrNull() ?: -1 }
@@ -16,26 +23,55 @@ object ReleaseCheck {
         for(i in 0..2) if(a[i]!=b[i]) return b[i]>a[i]
         return false
     }
-    fun status(current:String):String {
-        val connection=URL(latest).openConnection() as HttpURLConnection
+    private fun eligible(release:JSONObject,current:String,previews:Boolean):Update? {
+        val tag=release.optString("tag_name")
+        val preview=release.optBoolean("prerelease")
+        if(release.optBoolean("draft",true) || (preview && !previews) ||
+            !tagFormat.matches(tag) || !newer(current,tag)) return null
+        val files=release.optJSONArray("assets") ?: return null
+        val ready=(0 until files.length()).mapNotNull { i->
+            files.optJSONObject(i)?.takeIf { it.optString("state")=="uploaded" && it.optLong("size")>0 }?.optString("name")
+        }
+        return if(asset in ready && "$asset.sha256" in ready) Update(tag,preview) else null
+    }
+
+    fun select(current:String,rows:JSONArray,previews:Boolean):Update? {
+        var best:Update?=null
+        for(i in 0 until rows.length()) {
+            val candidate=eligible(rows.optJSONObject(i) ?: continue,current,previews) ?: continue
+            if(best==null || newer(best.tag,candidate.tag)) best=candidate
+        }
+        return best
+    }
+
+    private fun request(path:String):String {
+        val connection=URL(releases+path).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout=10000
-            connection.readTimeout=10000
+            connection.readTimeout=15000
             connection.setRequestProperty("Accept","application/vnd.github+json")
-            connection.setRequestProperty("User-Agent","NexaDrive/$current")
-            if(connection.responseCode==404) return "No hay una publicación estable disponible en GitHub."
-            check(connection.responseCode==200) { "GitHub no está disponible. Inténtalo más tarde." }
-            val release=JSONObject(connection.inputStream.bufferedReader().use {it.readText()})
-            val version=release.getString("tag_name")
-            val files=release.getJSONArray("assets")
-            if(!newer(current,version)) return "No se encontró una versión estable más reciente."
-            val hasApk=(0 until files.length()).any {
-                val name=files.getJSONObject(it).getString("name")
-                name.endsWith(".apk",true) && !name.contains("unsigned",true) && !name.contains("debug",true)
-            }
-            return if(hasApk) "Versión $version disponible. Revisa la publicación para instalarla."
-                else "Versión $version publicada sin APK de distribución."
+            connection.setRequestProperty("User-Agent","NexaDrive/"+BuildConfig.VERSION_NAME)
+            check(connection.responseCode==200 && connection.url.protocol=="https") { "No se pudo consultar GitHub" }
+            return connection.inputStream.bufferedReader().use {it.readText()}
         } finally { connection.disconnect() }
+    }
+
+    fun find(previews:Boolean):Update? {
+        var pageNumber=1
+        var best:Update?=null
+        while(true) {
+            val rows=JSONArray(request("?per_page=100&page=$pageNumber"))
+            val candidate=select(BuildConfig.VERSION_NAME,rows,previews)
+            if(candidate!=null && (best==null || newer(best.tag,candidate.tag))) best=candidate
+            if(rows.length()<100) return best
+            pageNumber++
+        }
+    }
+
+    fun confirm(update:Update,current:String,previews:Boolean) {
+        require(tagFormat.matches(update.tag))
+        val published=JSONObject(request("/tags/"+update.tag))
+        check(eligible(published,current,previews)==update) { "La publicación cambió. Vuelve a buscar." }
     }
 }
 
@@ -65,16 +101,13 @@ object SignedUpdate {
     }
 
     @Suppress("DEPRECATION")
-    fun prepare(app:Drive,progress:(Long,Long)->Unit={_,_->}):android.content.Intent {
+    fun prepare(app:Drive,update:ReleaseCheck.Update,progress:(Long,Long)->Unit={_,_->}):android.content.Intent {
         val pm=app.packageManager
         val flags=android.content.pm.PackageManager.GET_SIGNATURES
         val installed=pm.getPackageInfo(app.packageName,flags)
-        val raw=java.io.ByteArrayOutputStream()
-        stream("https://api.github.com/repos/candidohernandez148-spec/NexaDrive/releases/latest",1048576,raw)
-        val tag=JSONObject(raw.toString("UTF-8")).getString("tag_name")
-        require(tag.matches(Regex("v[0-9]+[.][0-9]+[.][0-9]+")))
-        check(ReleaseCheck.newer(installed.versionName.orEmpty(),tag))
-        val url=root+tag+"/NexaDrive-arm64.apk"
+        ReleaseCheck.confirm(update,installed.versionName.orEmpty(),app.secrets.read("preview-updates")!="no")
+        val tag=update.tag
+        val url=root+tag+"/"+ReleaseCheck.asset
         val sum=java.io.ByteArrayOutputStream()
         stream(url+".sha256",512,sum)
         val hash=sum.toString("UTF-8").trim().substringBefore(" ")

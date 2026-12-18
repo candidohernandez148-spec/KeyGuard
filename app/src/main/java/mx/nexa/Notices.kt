@@ -24,10 +24,10 @@ class ReleaseAlert(ctx:Context,p:WorkerParameters):CoroutineWorker(ctx,p) {
         val app=applicationContext as Drive
         if(app.secrets.read("alerts")!="yes") return@withContext Result.success()
         try {
-            val version=app.packageManager.getPackageInfo(app.packageName,0).versionName.orEmpty()
-            val result=ReleaseCheck.status(version)
+            val update=ReleaseCheck.find(app.secrets.read("preview-updates")!="no") ?: return@withContext Result.success()
+            val result=update.description
             val nm=app.getSystemService(NotificationManager::class.java)
-            if(result.contains("disponible. Revisa") && nm.areNotificationsEnabled() &&
+            if((!update.preview || app.secrets.read("preview-updates")!="no") && nm.areNotificationsEnabled() &&
                 app.secrets.read("alert-last")!=result && app.secrets.read("alerts")=="yes") {
                 nm.createNotificationChannel(NotificationChannel("updates","Actualizaciones",NotificationManager.IMPORTANCE_DEFAULT))
                 val intent=PendingIntent.getActivity(app,600,Intent(app,Main::class.java)
