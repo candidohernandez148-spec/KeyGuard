@@ -101,12 +101,6 @@ internal class FamilyLedger(val chat:Long,val root:String,val identity:JSONObjec
                 if(valid.values.any { it.getString("epoch")==body.getString("epoch") }) continue
                 error("Historial de permisos incompleto. Reconstruye el catálogo.")
             }
-            val before=if(version==0L) emptyList() else devices
-            val after=body.getJSONArray("devices").objects()
-            after.filter { d->before.none { it.signer()==d.signer() } }.forEach { log("Dispositivo vinculado · "+it.user()) }
-            before.filter { d->after.none { it.signer()==d.signer() } }.forEach { log("Acceso retirado · "+it.user()) }
-            after.filter { d->before.any { it.signer()==d.signer() && it.optBoolean("readOnly")!=d.optBoolean("readOnly") } }
-                .forEach { log("Permiso actualizado · "+it.user()) }
             valid[r.id]=body
             version=r.id
             roster=body
@@ -118,7 +112,17 @@ internal class FamilyLedger(val chat:Long,val root:String,val identity:JSONObjec
         keys=JSONObject(FamilyKeys.unwrap(identity,box,"$scope/"+roster.getString("epoch")+"/"+public).decodeToString())
         var active=initial
         for(r in records) {
-            if(r.id in valid) { active=r.id;continue }
+            // Access must be checked first, but activity follows Telegram message order.
+            if(r.id in valid) {
+                val before=valid[active]?.getJSONArray("devices")?.objects().orEmpty()
+                val after=valid.getValue(r.id).getJSONArray("devices").objects()
+                after.filter { d->before.none { it.signer()==d.signer() } }.forEach { log("Dispositivo vinculado · "+it.user()) }
+                before.filter { d->after.none { it.signer()==d.signer() } }.forEach { log("Acceso retirado · "+it.user()) }
+                after.filter { d->before.any { it.signer()==d.signer() && it.optBoolean("readOnly")!=d.optBoolean("readOnly") } }
+                    .forEach { log("Permiso actualizado · "+it.user()) }
+                active=r.id
+                continue
+            }
             if(r.tag!=EVENT || active==0L) continue
             val packet=runCatching { JSONObject(r.bytes.decodeToString()) }.getOrNull() ?: continue
             val body=runCatching {FamilyKeys.inspect(packet)}.getOrNull() ?: continue

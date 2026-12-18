@@ -60,6 +60,25 @@ internal fun FamilyGallery(app:Drive,tab:Int,settings:()->Unit) {
         view.items.filter { (it.trash>0)==bin && (album.isEmpty() || it.meta.optString("folder")==album) && (it.title.contains(query,true) || it.meta.optString("folder").contains(query,true) || it.author.toString().contains(query)) }
     }
     val grid=rememberLazyGridState()
+    val navigation=rememberCoroutineScope()
+    var months by remember {mutableStateOf(false)}
+    val jumps=remember(visible) {
+        val format=java.text.SimpleDateFormat("MMMM yyyy",java.util.Locale.forLanguageTag("es-MX"))
+        val indices=linkedMapOf<String,Int>()
+        visible.forEachIndexed { i,row->
+            val time=row.meta.optLong("date")
+            indices.putIfAbsent(if(time>0) format.format(java.util.Date(time)) else "Sin fecha",i)
+        }
+        indices
+    }
+    if(months) AlertDialog(onDismissRequest={months=false},title={Text("Ir a una fecha")},text={
+        val rows=jumps.entries.toList()
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max=380.dp)) {
+            items(rows.size) {i->
+                TextButton(onClick={months=false;navigation.launch {grid.scrollToItem(rows[i].value)}}) {Text(rows[i].key)}
+            }
+        }
+    },confirmButton={TextButton(onClick={months=false}) {Text("Cerrar")}})
     val drag=Modifier.pointerInput(grid,visible) {
         var last:Int?=null
         detectDragGesturesAfterLongPress(onDragStart={last=null}) {change,_->
@@ -87,6 +106,7 @@ internal fun FamilyGallery(app:Drive,tab:Int,settings:()->Unit) {
                 }
                 TextButton(enabled=!busy && chosen.isNotEmpty() && chosen.all {allowed(it)},onClick={permanent=false;targets=chosen}) { Text(if(bin) "Restaurar" else "Eliminar de la nube") }
             } else {
+                if(jumps.size>1) IconButton(onClick={months=true}) {Symbol(Mark.Calendar,"Ir a una fecha")}
                 IconButton(onClick=settings) { Symbol(Mark.Settings,"Administrar almacenamiento") }
                 if(view.write && !bin) IconButton(onClick={picker.launch(arrayOf("image/*","video/*"))}) { Symbol(Mark.Cloud,"Subir fotos o videos") }
                 IconButton(onClick={search=!search;query=""}) { Symbol(Mark.Search,"Buscar en la biblioteca") }
@@ -99,7 +119,7 @@ internal fun FamilyGallery(app:Drive,tab:Int,settings:()->Unit) {
                 FilterChip(selected=album==label,onClick={album=label},label={Text(label.ifBlank {"Todos"})})
             }
         }
-        if(search) OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=12.dp),label={Text("Nombre o álbum")},singleLine=true)
+        if(search) OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=12.dp),label={Text("Nombre, álbum o cuenta")},singleLine=true)
         if(view.newDevices>0) TextButton(onClick=settings) {Text("Revisar dispositivos nuevos · "+view.newDevices)}
         Text(status.ifBlank { " " },Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
         if(!view.ready) TextButton(onClick=settings) {Text("Revisar acceso compartido")}

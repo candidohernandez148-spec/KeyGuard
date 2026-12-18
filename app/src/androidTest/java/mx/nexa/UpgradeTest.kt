@@ -29,6 +29,11 @@ class UpgradeTest {
         assertEquals(rebuilt.activity.toList(),restricted.activity.toList())
         assertTrue(rebuilt.activity.first().contains("Permiso"))
         assertFalse(rebuilt.writable)
+        val incremental=member.fork()
+        incremental.replay(listOf(first))
+        incremental.replay(listOf(update))
+        assertEquals(rebuilt.activity.toList(),incremental.activity.toList())
+        assertEquals("Permiso actualizado · 222",incremental.activity.first())
     }
     @Test fun healthSeparatesActiveDuplicatesAndMissingParts() {
         fun item(id:Long,empty:Boolean=false,trash:Long=0L)=Entry(id,json("uid" to "n$id","name" to "file",

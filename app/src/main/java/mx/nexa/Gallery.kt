@@ -66,10 +66,13 @@ private fun PhotoTile(tile:Tile,app:Drive,selected:Boolean,click:()->Unit,hold:(
     val bytes by produceState<ByteArray?>(null,tile.key,tile.cloud?.uid) {
         if(tile.local==null && tile.cloud!=null) value=withContext(Dispatchers.IO) { app.vault.thumbnail(tile.cloud) }
     }
-    val request=remember(tile.key,bytes) {
+    val request=remember(tile.key,bytes,tile.local?.stamp,tile.cloud?.uid) {
         ImageRequest.Builder(context).data(tile.local?.uri ?: bytes)
             .diskCachePolicy(CachePolicy.DISABLED).size(320).apply {
                 if(tile.video && tile.local!=null) decoderFactory(VideoFrameDecoder.Factory())
+                if(tile.local==null && tile.cloud!=null && !tile.cloud.privateItem)
+                    memoryCacheKey("thumb/"+app.td.saved+"/"+app.td.owner+"/"+tile.cloud.uid)
+                if(tile.cloud?.privateItem==true) memoryCachePolicy(CachePolicy.DISABLED)
             }.build()
     }
     val colors=MaterialTheme.colorScheme
@@ -555,8 +558,11 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             delay(60)
             for(i in end+1..minOf(cells.lastIndex,end+columns)) {
                 val t=cells[i] ?: continue
-                if(!t.video && t.local!=null) loader.execute(ImageRequest.Builder(context)
-                    .data(t.local.uri).size(320).diskCachePolicy(CachePolicy.DISABLED).build())
+                if(t.cloud?.privateItem==true || (t.video && t.local!=null)) continue
+                val source=t.local?.uri ?: withContext(Dispatchers.IO) { t.cloud?.let(app.vault::thumbnail) } ?: continue
+                loader.execute(ImageRequest.Builder(context).data(source).size(320)
+                    .apply {if(t.local==null && t.cloud!=null) memoryCacheKey("thumb/"+app.td.saved+"/"+app.td.owner+"/"+t.cloud.uid)}
+                    .diskCachePolicy(CachePolicy.DISABLED).build())
             }
         }
     }
@@ -925,7 +931,22 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
                 slides=false
                 action=CloudRemoval.action
             }) else null,
-            close={ slides=false;viewer=null },
+            close={
+                slides=false
+                viewer=null
+                if(pos>=0 && groups.isNotEmpty() && state.layoutInfo.visibleItemsInfo.none {it.key==tile.key}) {
+                    var offset=0
+                    for(sectionItems in groups.values) {
+                        val index=sectionItems.indexOfFirst {it.key==tile.key}
+                        if(index>=0) {
+                            val target=offset+1+index
+                            timelineScope.launch {state.scrollToItem(target)}
+                            break
+                        }
+                        offset+=sectionItems.size+1
+                    }
+                }
+            },
             canPresent=remember(tiles,pos) {pos>=0 && (pos+1 until tiles.size).any { !tiles[it].video }}
         )
     }
