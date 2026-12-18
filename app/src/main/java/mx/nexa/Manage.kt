@@ -171,7 +171,7 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                     when(page) {
                             Preference.Storage -> {
-                            Text("Tamaño original · ${app.td.location.collectAsState().value}",fontSize=14.sp)
+                            Text("Tamaño respaldado · ${app.td.location.collectAsState().value}",fontSize=14.sp)
                             Text(Formatter.formatFileSize(app,active.sumOf { it.size }),style=MaterialTheme.typography.headlineLarge)
                             HealthSummary(app,files)
                             Usage(app,stats)
@@ -287,6 +287,10 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                             }
                             Preference.Health -> {
                                 Diagnostics(app)
+                            Toggle("Reparar con originales al verificar",store.read(v.scopeName("repair-authorized"))=="yes",!busy) {
+                                store.put(v.scopeName("repair-authorized"),if(it) "yes" else "no")
+                            }
+                            Text("Solo en este destino. Si coincide el SHA-256, repone los bloques dañados y vuelve a comprobarlos. Excluye privados y copias comprimidas.",fontSize=12.sp)
                             Toggle("Verificación semanal al cargar en red sin límite",store.read("review")=="yes",!busy){app.scheduleReview(it)}
                             Text("La verificación puede descargar todos los bloques. "+store.read("audit-${app.td.owner}").orEmpty(),fontSize=13.sp)
                             OutlinedButton(enabled=!busy,onClick={audit=true}) {Text("Verificar integridad ahora")}
@@ -361,7 +365,7 @@ internal fun ControlPanel(app:Drive,page:Preference,close:()->Unit,lockControl:@
                             var history by remember {mutableStateOf(false)}
                             TextButton(onClick={history=!history}) {Text(if(history) "Ocultar novedades" else "Historial de novedades")}
                             if(history) {
-                                Text("1.3.0 · Sincronización por eventos, ahorro de espacio, nuevas opciones de familia y ajustes reorganizados.")
+                                Text("1.3.0 · Sincronización por eventos, compresión JPEG opcional, reparación autorizada y permisos familiares.")
                                 Text("1.2.0 · Estado del almacenamiento, reproducción por bloques y permisos por dispositivo.")
                                 Text("1.1.3 · Configuración de carpetas y destino al iniciar sesión.")
                                 Text("1.1.2 · Desvincular canales en este teléfono y conservar los archivos.")

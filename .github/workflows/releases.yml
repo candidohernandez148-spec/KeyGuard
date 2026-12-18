@@ -26,7 +26,8 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (vars.NEXA_DISTRIBUTION == 'enabled' || vars.NEXA_DISTRIBUTION == '') &&
       ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository) ||
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_sha == github.sha) ||
       (github.event_name == 'push' && github.event.before == 'f81b75523202ccb4c397d2b7b927c2be8efe9bb7') ||
       github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04

@@ -560,10 +560,15 @@ fun Gallery(app:Drive,collections:Boolean,searching:Boolean,timeline:LazyGridSta
             groups.values.forEach { add(null);addAll(it) }
         }
         val loader=coil.Coil.imageLoader(context)
-        snapshotFlow {state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1}.collectLatest { end ->
+        var lastStart=state.firstVisibleItemIndex
+        snapshotFlow {state.firstVisibleItemIndex to (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1)}.collectLatest { (start,end) ->
             if(end<0) return@collectLatest
-            delay(60)
-            for(i in end+1..minOf(cells.lastIndex,end+columns)) {
+            val reverse=start<lastStart
+            lastStart=start
+            delay(70)
+            val range=if(reverse) (start-1 downTo maxOf(0,start-columns)) else (end+1..minOf(cells.lastIndex,end+columns))
+            for(i in range) {
+                if(i !in cells.indices) continue
                 val t=cells[i] ?: continue
                 if(t.cloud?.privateItem==true || (t.video && t.local!=null)) continue
                 val source=t.local?.uri ?: withContext(Dispatchers.IO) { t.cloud?.let(app.vault::thumbnail) } ?: continue

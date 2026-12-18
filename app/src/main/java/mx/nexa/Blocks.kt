@@ -28,7 +28,8 @@ class Blocks(val context:Context,val store:Secure) {
         return File(folder,name)
     }
     @Synchronized fun remember(file:File,data:ByteArray) {
-        val cap=(store.read("limit-cache")?.toLongOrNull() ?: 128L)*1048576
+        val ceiling=(store.read("limit-cache")?.toLongOrNull() ?: 128L)*1048576
+        val cap=minOf(ceiling,context.cacheDir.usableSpace/16)
         if(cap<data.size) return
         folder.mkdirs()
         trim(minOf(cap-data.size,(folder.usableSpace-67108864L).coerceAtLeast(0L)))

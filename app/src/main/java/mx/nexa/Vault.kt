@@ -514,17 +514,48 @@ class Vault(val ctx:Context,val td:Telegram,val store:Secure,val database:Encryp
     suspend fun audit() {
         val passed=mutableSetOf<String>()
         verified.value=emptySet()
+        val account=td.saved
+        val chat=td.owner
+        val autoKey=scopeName("repair-authorized")
+        val originals by lazy {ctx.listDeviceMedia().associateBy {it.stamp}}
         var faults=0
-        var checked=0
-        val list=entries.value.filter { it.trashed==0L }
+        var repaired=0
+        val list=entries.value.filter {it.trashed==0L}
+        fun guard()=check(account>0 && chat!=0L && account==td.saved && chat==td.owner)
+        suspend fun validateBlocks(e:Entry):Boolean {
+            guard()
+            return try { current(e);stream(e,null);true }
+            catch(_:MessageMissing) {false}
+            catch(_:SecurityException) {false}
+            catch(_:IllegalArgumentException) {false}
+            catch(c:CancellationException) {throw c}
+            catch(t:TelegramFailure) {throw t}
+            catch(_:IllegalStateException) {false}
+        }
         for(e in list) {
             checkpoint()
-            try { current(e);stream(e,null);checked++;passed.add(e.uid) }
-            catch(_:MessageMissing) { faults++ }
-            catch(_:SecurityException) { faults++ }
-            catch(_:IllegalArgumentException) { faults++ }
-            report.value="Verificados $checked de ${list.size} · Incidencias $faults"
+            guard()
+            var valid=validateBlocks(e)
+            if(!valid && !e.privateItem && e.source.isNotBlank() && !e.meta.optBoolean("compact") &&
+                store.read(autoKey)=="yes" && ctx.canReadGallery()) {
+                val original=originals[e.source]
+                if(original!=null && original.size==e.size) {
+                    try {
+                        guard()
+                        check(store.read(autoKey)=="yes")
+                        repair(e,original.uri)
+                        val next=entries.value.single { it.id==e.id && it.uid==e.uid }
+                        valid=validateBlocks(next)
+                        if(valid) repaired++
+                    } catch(c:CancellationException) {throw c}
+                      catch(t:TelegramFailure) {throw t}
+                      catch(_:Exception) {valid=false}
+                }
+            }
+            if(valid) passed.add(e.uid) else faults++
+            report.value="Verificados ${passed.size} de ${list.size} · Incidencias $faults · Reparados $repaired"
         }
+        guard()
         verified.value=passed.toSet()
         if(list.isEmpty()) report.value="La bóveda no tiene archivos activos."
         store.put("audit-${td.owner}",report.value)
